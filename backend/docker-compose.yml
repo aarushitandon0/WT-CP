@@ -1,0 +1,14 @@
+# Alternative to `npm run db:local`: PostgreSQL in Docker on the same port.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: thryft
+    ports:
+      - "54328:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+volumes:
+  pgdata:
