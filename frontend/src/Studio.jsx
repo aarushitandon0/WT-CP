@@ -3,6 +3,7 @@ import Papa from "papaparse";
 import { Field, Picture, Card, Link, Select, go } from "./ui";
 import { art, money, dateLabel } from "./data";
 import { api, drop, listing, useResource } from "./api";
+import { DonationInbox } from "./Donate";
 
 const blank = {
   title: "Gingham Check Shirt",
@@ -540,7 +541,9 @@ export function Planner({ profile, now }) {
                   ? stats.impact.itemsGivenSecondLife +
                     " pieces · " +
                     stats.impact.kgWasteDiverted +
-                    " kg diverted"
+                    " kg diverted · " +
+                    (stats.impact.piecesDonated ?? 0) +
+                    " donated"
                   : "—",
               ],
             ].map(([k, v]) => (
@@ -767,6 +770,7 @@ export function Storefront({ profile }) {
           whatsapp: f.whatsapp.trim() || undefined,
           instagramHandle: f.instagramHandle.trim() || undefined,
           offersCustomization: f.offersCustomization === "on",
+          acceptsDonations: f.acceptsDonations === "on",
         },
       });
       setMsg("Storefront saved.");
@@ -848,6 +852,14 @@ export function Storefront({ profile }) {
           />{" "}
           We also take customisation / alteration requests
         </label>
+        <label>
+          <input
+            type="checkbox"
+            name="acceptsDonations"
+            defaultChecked={s.acceptsDonations}
+          />{" "}
+          We accept clothing donations (listed on the Donate page)
+        </label>
         <p>
           <button disabled={busy}>Save storefront</button>{" "}
           <span role="status">{msg}</span>
@@ -886,6 +898,7 @@ export function Storefront({ profile }) {
         <Link className="button" to={"store/" + encodeURIComponent(s.name)}>
           View public storefront ↗
         </Link>
+        <DonationInbox />
       </section>
     </main>
   );

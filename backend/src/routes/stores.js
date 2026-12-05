@@ -3,6 +3,7 @@ const storesSvc = require("../services/storeService");
 const listingsSvc = require("../services/listingService");
 const dropsSvc = require("../services/dropService");
 const instagram = require("../services/instagramService");
+const donationsSvc = require("../services/donationService");
 const { validate } = require("../middleware/validate");
 const { authenticate, requireRole } = require("../middleware/auth");
 const s = require("../validation/schemas");
@@ -35,6 +36,11 @@ router.get("/me/drops", ...seller, async (req, res) => res.json(await dropsSvc.m
 
 router.get("/me/reservations", ...seller, async (req, res) => {
   res.json(await storesSvc.storeReservations(req.user));
+});
+
+// Donation offers made to this store, optionally ?status=pending.
+router.get("/me/donations", ...seller, validate({ query: s.donationList }), async (req, res) => {
+  res.json(await donationsSvc.inbox(req.user, req.valid.query.status));
 });
 
 router.post("/me/instagram", ...seller, validate({ body: s.instagramConnect }), async (req, res) => {

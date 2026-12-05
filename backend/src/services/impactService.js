@@ -1,5 +1,6 @@
 // Sustainability tracker: every sold piece is a garment kept out of landfill.
 const { pool } = require("../db/pool");
+const donations = require("../data/donations");
 const { GARMENT_WEIGHT_KG, DEFAULT_GARMENT_KG, WATER_LITRES_PER_KG } = require("../constants");
 
 function estimate(rows) {
@@ -40,6 +41,8 @@ async function platform() {
   );
   return {
     ...estimate(all),
+    // Donated pieces have no category, so they are counted, not weighed.
+    piecesDonated: await donations.receivedCount(pool),
     byCity,
     stores: Number(rows[0].stores),
     piecesOnTheRails: Number(rows[0].on_rails),
@@ -47,6 +50,9 @@ async function platform() {
   };
 }
 
-const forStore = async (storeId) => estimate(await soldByCategory(storeId));
+const forStore = async (storeId) => ({
+  ...estimate(await soldByCategory(storeId)),
+  piecesDonated: await donations.receivedCount(pool, storeId),
+});
 
 module.exports = { platform, forStore, estimate };

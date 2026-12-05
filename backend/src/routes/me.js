@@ -2,6 +2,7 @@ const { Router } = require("express");
 const stores = require("../services/storeService");
 const reservations = require("../services/reservationService");
 const watch = require("../services/watchService");
+const donationsSvc = require("../services/donationService");
 const { validate } = require("../middleware/validate");
 const { authenticate } = require("../middleware/auth");
 const s = require("../validation/schemas");
@@ -12,6 +13,9 @@ router.use(authenticate);
 router.get("/follows", async (req, res) => res.json(await stores.following(req.user)));
 
 router.get("/reservations", async (req, res) => res.json(await reservations.mine(req.user)));
+
+// Donations this account has offered.
+router.get("/donations", async (req, res) => res.json(await donationsSvc.mine(req.user)));
 
 // Wishlist
 router.get("/saved", async (req, res) => res.json(await watch.saved(req.user)));

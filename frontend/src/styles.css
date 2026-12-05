@@ -1026,13 +1026,31 @@ header nav a:not(.workspaceTab) + .workspaceTab {
 .narrow {
   max-width: 34em;
 }
-.settings .actions,
-.studio label:has(> input[type="checkbox"]),
-.plan form label:has(> input[type="checkbox"]) {
+.settings .actions {
   display: flex;
   gap: 0.6em;
   align-items: center;
   flex-wrap: wrap;
+}
+/* Checkbox and its text stay on one row; long text wraps beside the box. */
+.studio label:has(> input[type="checkbox"]),
+.plan form label:has(> input[type="checkbox"]) {
+  display: flex;
+  gap: 0.6em;
+  align-items: flex-start;
+  margin: 0.4em 0;
+}
+.studio label > input[type="checkbox"],
+.plan form label > input[type="checkbox"] {
+  flex: none;
+  margin-top: 0.3em;
+}
+.pill {
+  white-space: nowrap;
+}
+.donate > [role="status"],
+.donate > form {
+  margin-top: 1em;
 }
 .reservation > span:not(.closetActions) {
   flex: 1;
@@ -1057,4 +1075,88 @@ header nav a:not(.workspaceTab) + .workspaceTab {
   font-size: 2.4em;
   margin: 0;
   font-style: italic;
+}
+/* Community feed and donations */
+@media (min-width: 641px) {
+  header nav {
+    flex-wrap: wrap;
+    gap: 0.3em 2.4vw;
+  }
+}
+.community,
+.donate {
+  max-width: 52em;
+}
+.post,
+.composer {
+  margin: 1em 0;
+}
+.postHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  flex-wrap: wrap;
+}
+.postBody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.postImage {
+  display: block;
+  max-width: 100%;
+  max-height: 28em;
+  object-fit: contain;
+  margin: 0.6em 0;
+}
+.taggedPiece {
+  display: flex;
+  gap: 0.8em;
+  align-items: center;
+  border: 1px solid var(--line);
+  padding: 0.5em;
+  margin: 0.6em 0;
+  max-width: 26em;
+}
+.taggedPiece img {
+  width: 4em;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.taggedPiece small {
+  display: block;
+}
+.badge {
+  font-weight: normal;
+  font-style: italic;
+  margin-left: 0.6em;
+  color: var(--berry);
+}
+.post .actions,
+.composer .actions {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.comments {
+  border-top: 1px solid var(--line);
+  margin-top: 0.6em;
+  padding-top: 0.4em;
+}
+.comments form input {
+  flex: 1;
+  min-width: 12em;
+}
+.donate fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0.6em 0;
+}
+.donate > img {
+  max-width: 18em;
+  margin-top: 2em;
+}
+.donationInbox {
+  margin-top: 2em;
 }

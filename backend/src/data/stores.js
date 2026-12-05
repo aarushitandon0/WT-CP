@@ -10,6 +10,7 @@ const toStore = (r) =>
     shippingPolicy: r.shipping_policy,
     whatsapp: r.whatsapp,
     offersCustomization: r.offers_customization,
+    acceptsDonations: r.accepts_donations,
     instagramHandle: r.instagram_handle,
     instagramConnected: Boolean(r.instagram_token),
     instagramSyncedAt: r.instagram_synced_at,
@@ -79,15 +80,16 @@ async function findByKey(db, key) {
   return toStore(rows[0]) || null;
 }
 
-async function list(db, { city, verified, q, kind, limit, offset }) {
+async function list(db, { city, verified, q, kind, acceptsDonations, limit, offset }) {
   const { rows } = await db.query(
     `${WITH_STATS}
      WHERE ($1::text IS NULL OR s.city = $1)
        AND ($2::boolean IS NULL OR s.verified = $2)
        AND ($3::text IS NULL OR s.name ILIKE '%' || $3 || '%')
        AND ($6::text IS NULL OR s.kind = $6)
+       AND ($7::boolean IS NULL OR s.accepts_donations = $7)
      ORDER BY s.verified DESC, s.name LIMIT $4 OFFSET $5`,
-    [city || null, verified ?? null, q || null, limit, offset, kind || null],
+    [city || null, verified ?? null, q || null, limit, offset, kind || null, acceptsDonations ?? null],
   );
   return rows.map(toStore);
 }
@@ -102,7 +104,8 @@ async function update(db, id, fields) {
        kind = coalesce($6, kind),
        shipping_policy = coalesce($7, shipping_policy),
        whatsapp = coalesce($8, whatsapp),
-       offers_customization = coalesce($9, offers_customization)
+       offers_customization = coalesce($9, offers_customization),
+       accepts_donations = coalesce($10, accepts_donations)
      WHERE id = $1 RETURNING id`,
     [
       id,
@@ -114,6 +117,7 @@ async function update(db, id, fields) {
       fields.shippingPolicy ?? null,
       fields.whatsapp ?? null,
       fields.offersCustomization ?? null,
+      fields.acceptsDonations ?? null,
     ],
   );
   return rows[0] ? findById(db, id) : null;

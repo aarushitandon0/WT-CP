@@ -156,7 +156,15 @@ function notifyAlertMatchesInBackground(listingIds) {
   });
 }
 
+// One-off message to specific people ({ id, email }), e.g. donation updates.
+// Push first, email fallback; never breaks the request that triggered it.
+function notifyPeopleInBackground(people, pushMessage, emailMessage) {
+  return deliver(people.filter((p) => p?.id && p.email), pushMessage, emailMessage).catch((error) => {
+    if (!config.isTest) console.error("[notify] failed:", error.message);
+  });
+}
+
 module.exports = {
-  notifyDropFollowers, notifyAlertMatches, notifyAlertMatchesInBackground,
+  notifyDropFollowers, notifyAlertMatches, notifyAlertMatchesInBackground, notifyPeopleInBackground,
   setTransports, pushEnabled, dropMessage,
 };

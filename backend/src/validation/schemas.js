@@ -103,6 +103,7 @@ const storeList = z.object({
   verified: opt(bool),
   q: opt(text(80)),
   kind: opt(z.enum(STORE_KINDS)),
+  acceptsDonations: opt(bool),
   ...page,
 });
 
@@ -121,6 +122,7 @@ const storeUpdate = z
     shippingPolicy: opt(z.string().trim().max(500)),
     whatsapp: opt(whatsapp),
     offersCustomization: opt(z.boolean()),
+    acceptsDonations: opt(z.boolean()),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field to update.");
 
@@ -189,6 +191,51 @@ const review = z.object({
 
 const pageOnly = z.object(page);
 
+// ── Community feed ──
+// Multipart forms send listingId as "" when nothing is tagged.
+const postCreate = z.object({
+  body: z.string().trim().min(1, "Write something to post.").max(1000),
+  listingId: opt(uuid),
+});
+
+const postList = z.object({ author: opt(uuid), ...page });
+
+const commentCreate = z.object({ body: z.string().trim().min(1, "Write a comment.").max(500) });
+
+const commentParams = z.object({ id: uuid, commentId: uuid });
+
+// ── Clothes donations ──
+const isoDate = z.iso.date("Use a date like 2026-12-20.");
+
+const donationCreate = z
+  .object({
+    store: text(80), // store id, slug or name
+    items: z.string().trim().min(1, "Describe what you are donating.").max(500),
+    itemCount: z.coerce.number().int().min(1).max(100),
+    method: z.enum(["dropoff", "pickup"]),
+    pickupAddress: opt(z.string().trim().max(300)),
+    preferredDate: opt(isoDate),
+  })
+  .refine((v) => v.method !== "pickup" || v.pickupAddress, {
+    message: "Add a pickup address.",
+    path: ["pickupAddress"],
+  })
+  .refine(
+    // Compared as IST calendar dates: today or later.
+    (v) =>
+      !v.preferredDate ||
+      v.preferredDate >= new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10),
+    { message: "Pick today or a later date.", path: ["preferredDate"] },
+  );
+
+const DONATION_STATUSES = ["pending", "accepted", "declined", "received", "cancelled"];
+const donationList = z.object({ status: opt(z.enum(DONATION_STATUSES)) });
+
+const donationRespond = z.object({
+  decision: z.enum(["accept", "decline"]),
+  note: opt(z.string().trim().max(300)),
+});
+
 const idParam = z.object({ id: uuid });
 const keyParam = z.object({ key: text(80) });
 
@@ -204,5 +251,7 @@ module.exports = {
   pushSubscription, pushUnsubscribe,
   providerProfile, providerList,
   alertCreate, review, pageOnly,
+  postCreate, postList, commentCreate, commentParams,
+  donationCreate, donationList, donationRespond,
   idParam, keyParam, adminVerify, adminUsers, adminRole,
 };

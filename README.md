@@ -7,9 +7,11 @@ Thryft is a full-stack web application that aggregates the inventories of indepe
 - a unified, searchable catalogue built on a standardized listing template;
 - a subscription mechanism that notifies followers when a drop is published, using Web Push with an email fallback;
 - a time-limited reservation protocol that prevents two buyers from claiming the same garment;
-- a set of credibility signals (verification badges and verified-purchase reviews).
+- a set of credibility signals (verification badges and verified-purchase reviews);
+- a community feed on which shoppers and stores share finds, outfits and news;
+- a clothes-donation workflow through which individuals offer unwanted garments to participating stores.
 
-The system also supports secondary stakeholders, namely tailors and upcyclers, and estimates the environmental impact of garments resold through the platform. This document describes the system's functionality, architecture, data model, authentication and session design, configuration, testing strategy and deployment.
+The system also supports secondary stakeholders, namely tailors and upcyclers, and estimates the environmental impact of garments resold or donated through the platform. This document describes the system's functionality, architecture, data model, authentication and session design, configuration, testing strategy and deployment.
 
 ---
 
@@ -103,9 +105,34 @@ The platform recognises four roles, each with distinct permissions:
 
 - **Session management.** Users can view each signed-in device, terminate any session, sign out of all other devices or of all devices, and change their password.
 
-### 2.6 Platform Functions
+### 2.6 Community Feed
 
-- **Impact estimation.** The number of garments resold, the mass of textile waste diverted from landfill and the volume of water saved, estimated from completed sales using an average garment mass per category.
+- **Posts.** Any account holder may publish a short post (up to 1,000 characters) with an optional photograph. A post may tag a garment listed on Thryft, which is displayed as a linked card showing its title, store and price.
+- **Interaction.** Account holders may like a post (once per user) and comment on it (up to 500 characters per comment).
+- **Moderation.**
+  - An author may delete their own posts and comments.
+  - The author of a post may delete comments made on it.
+  - Administrators may delete any post or comment.
+- **Privacy.** Authors are identified by display name (or store name) and role. Email addresses are never shown.
+- **Sharing from an item.** Each item page offers a "Share to community" action that opens the composer with that garment already tagged.
+
+### 2.7 Clothes Donations
+
+- **Participation.** A store opts in to receiving donations in its storefront settings. Participating stores are listed on the Donate page, with a city filter.
+- **Offer.** A signed-in user selects a store and describes the garments (number of pieces and a description). The user chooses either drop-off at the store or pickup, in which case an address is required, and may propose a preferred date.
+- **Workflow.**
+  - The store accepts or declines a pending offer, optionally with a note to the donor.
+  - After the hand-over, the store marks an accepted offer as received.
+  - The donor may cancel an offer that has not yet been received.
+- **Notifications.** The store is notified of new and cancelled offers. The donor is notified when an offer is accepted, declined or received. Notifications use Web Push with an email fallback.
+- **Privacy.** The donor's name, email address and (for pickups) address are visible only to the receiving store. A pickup address is discarded for drop-off offers.
+- **Impact.** Garments from received donations are reported as "pieces donated", both platform-wide and per store.
+
+### 2.8 Platform Functions
+
+- **Impact estimation.** The platform reports:
+  - the number of garments resold, the mass of textile waste diverted from landfill and the volume of water saved, estimated from completed sales using an average garment mass per category;
+  - the number of garments received through donations, which is counted but not weighed, because donated garments carry no category.
 
 ---
 
@@ -162,17 +189,18 @@ thryft-frontend/
 |   |   |-- config.js         Settings derived from environment variables
 |   |   |-- constants.js      Shared vocabulary (roles, sizes, conditions)
 |   |   |-- db/               pool.js (connections, transactions), schema.sql
-|   |   |-- routes/           auth, listings, stores, drops, me, push, providers, admin
+|   |   |-- routes/           auth, listings, stores, drops, me, push, providers, admin,
+|   |   |                     posts, donations
 |   |   |-- middleware/       auth, validate, rateLimit, upload, error
 |   |   |-- services/         auth, token, listing, store, drop, reservation, watch,
-|   |   |                     notification, instagram, provider, impact
+|   |   |                     notification, instagram, provider, impact, post, donation
 |   |   |-- data/             SQL for each relation
 |   |   |-- jobs/             scheduler.js
 |   |   |-- utils/            crypto, errors, origin allow-list, slug, caption parser
 |   |   `-- validation/       zod schemas for every request
 |   |-- scripts/              local-db, migrate, seed, vapid, build-postman
 |   |-- tests/                Jest unit tests and Supertest integration tests
-|   |-- postman/              Postman collection (66 requests)
+|   |-- postman/              Postman collection (83 requests)
 |   |-- uploads/              Uploaded listing images
 |   |-- docker-compose.yml    Optional PostgreSQL container
 |   `-- .env.example          Documented configuration template
@@ -185,6 +213,8 @@ thryft-frontend/
     |   |-- Studio.jsx        Inventory, drop planner, store settings, provider studio
     |   |-- Account.jsx       Registration and sign-in
     |   |-- Settings.jsx      Account settings (sessions, password) and administration
+    |   |-- Community.jsx     Community feed: posts, likes, comments
+    |   |-- Donate.jsx        Donation offers and the store's donation inbox
     |   |-- ui.jsx            Shared components and role workspaces
     |   |-- data.js           Formatting helpers and asset paths
     |   `-- styles.css        Visual system and responsive layout
@@ -261,11 +291,20 @@ All demonstration accounts use the password `thryft-demo`.
 | `shopper@thryft.example` | Shopper | Follow stores, save garments, create alerts, reserve, review |
 | `sunday@thryft.example` | Store: Sunday Archive (Mumbai, verified) | Inventory, drop planner, analytics, storefront settings |
 | `hemandhaw@thryft.example` | Store: Hem & Haw (Pune) | As above |
-| `loop@thryft.example` | Store: Second Stitch (upcycler) | Appears in the upcycler view |
+| `loop@thryft.example` | Store: Second Stitch (upcycler) | Appears in the upcycler view; receives donations |
+| `kabir@thryft.example` | Shopper | A second shopper, for likes, comments and reviews |
 | `hemhouse@thryft.example` | Service provider: Hem House (tailor) | Studio profile |
 | `admin@thryft.example` | Administrator | Store verification and role management |
 
-The seed script also creates published listings with photographs, scheduled drops and a tailor profile, so that every screen contains representative data on first use.
+The seed script also creates:
+
+- published listings with photographs;
+- scheduled drops;
+- a tailor profile;
+- three community posts with likes and comments;
+- three donation offers (pending, accepted and received), with Sunday Archive and Second Stitch accepting donations.
+
+Every screen therefore contains representative data on first use.
 
 ---
 
@@ -282,11 +321,13 @@ The client uses hash-based routing (`#/...`), which allows direct links to funct
 | Item | `#/item/<id>` | All visitors | Details, save, reserve, seller contact, nearby tailors |
 | Drops | `#/drops` | All visitors | Upcoming drops, followed stores, city filter |
 | Tailors | `#/tailors` | All visitors | Alteration and upcycling studios |
+| Community | `#/community` | All visitors (posting requires an account) | Feed of posts; composer, likes and comments |
+| Donate | `#/donate` | All visitors (offering requires an account) | Stores accepting donations; offer form; the user's donations |
 | Sign in and registration | `#/signin`, `#/account` | Visitors | Creation of shopper, store or provider accounts |
 | Closet | `#/closet` | Shoppers | Reservations, saved garments, followed stores, alerts, reviews |
 | Inventory | `#/inventory` | Stores | Creation, editing and deletion of listings; CSV and Instagram import |
 | Drop planner | `#/planner` | Stores | Scheduling and immediate publication of drops; holds; analytics |
-| Store settings | `#/storefront` | Stores | Public storefront details |
+| Store settings | `#/storefront` | Stores | Public storefront details, donation opt-in and the donation inbox |
 | Studio profile | `#/studio` | Service providers | Studio details with preview |
 | Administration | `#/admin` | Administrators | Verification badges and roles |
 | Settings | `#/settings` | All account holders | Sessions and devices, global sign-out, password change |
@@ -305,6 +346,9 @@ The following sequence exercises the principal workflow:
    - Open the new garment, save it to the closet, and reserve it.
 3. Sign in as the store again, and mark the reservation as completed under **Reservations**.
 4. As the shopper, open **Closet**, then **Reservations**, and submit a review. The review then appears on the storefront as a verified-purchase review.
+5. From the item page, choose **Share to community**, write a short post and publish it.
+6. On the **Donate** page, offer two garments to Second Stitch for pickup.
+7. Sign in as `loop@thryft.example`. Under **Store settings**, accept the offer, then mark it as received. The platform's "pieces donated" figure increases accordingly.
 
 ---
 
@@ -438,7 +482,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # TOK
 
 ## 10. Data Model
 
-The schema, defined in `backend/src/db/schema.sql`, comprises ten relations.
+The schema, defined in `backend/src/db/schema.sql`, comprises fourteen relations.
 
 | No. | Relation | Description |
 | --- | -------- | ----------- |
@@ -452,6 +496,12 @@ The schema, defined in `backend/src/db/schema.sql`, comprises ten relations.
 | 8 | `reservations` | Fifteen-minute holds, their completion, and the buyer's rating and review |
 | 9 | `push_subscriptions` | Browser push endpoints |
 | 10 | `service_providers` | Tailor and upcycler studios |
+| 11 | `posts` | Community posts: author, body, optional photograph, optional tagged listing |
+| 12 | `post_likes` | One row per user per liked post (composite primary key) |
+| 13 | `post_comments` | Comments on posts |
+| 14 | `donations` | Donation offers: donor, receiving store, description, number of pieces, method, pickup address, preferred date, status, store note, time of receipt |
+
+In addition, `stores.accepts_donations` records whether a store participates in the donation programme.
 
 ### 10.1 Integrity Constraints
 
@@ -461,12 +511,16 @@ Integrity is enforced in the database itself rather than relying solely on appli
 - A partial unique index permits at most one open hold per listing.
 - A CHECK constraint permits a rating only on a completed sale.
 - A CHECK constraint on `follows` ensures that each row references exactly the target appropriate to its kind.
+- A CHECK constraint requires a pickup address for every pickup donation.
+- A CHECK constraint requires `received_at` to be set exactly when a donation's status is `received`.
+- A post's tagged listing is set to NULL if the listing is deleted, and a tagged listing that returns to draft status is not exposed through the post.
 
 ### 10.2 Indexing
 
 - A GIN index on the generated full-text column of `listings`.
 - A composite B-tree index on `(city, category, price)` to support filtering.
 - Indexes on the refresh token family and user identifier, so that the per-request session check remains efficient.
+- Indexes supporting the feed (posts by creation time and by author), comment retrieval, and donation lists for donors and stores.
 
 ---
 
@@ -549,7 +603,34 @@ Access levels are abbreviated as follows. Administrators satisfy every role requ
 | GET; PATCH | `/admin/stores`; `/admin/stores/:id` with `{verified}` | A |
 | GET; PATCH | `/admin/users?role`; `/admin/users/:id` with `{role}` | A |
 
-### 11.6 Instagram Caption Format
+### 11.6 Community Feed
+
+| Method | Path | Access | Description |
+| ------ | ---- | ------ | ----------- |
+| GET | `/posts?author&limit&offset` | P | Feed, newest first; `likedByMe` is reported for authenticated viewers |
+| GET | `/posts/:id` | P | A single post |
+| POST | `/posts` | U | JSON or multipart: `{body, listingId?}` with an optional `image` |
+| DELETE | `/posts/:id` | U | Author or administrator |
+| PUT, DELETE | `/posts/:id/like` | U | Like or unlike; idempotent |
+| GET | `/posts/:id/comments?limit&offset` | P | Comments in chronological order |
+| POST | `/posts/:id/comments` | U | `{body}` |
+| DELETE | `/posts/:id/comments/:commentId` | U | Comment author, post author or administrator |
+
+### 11.7 Clothes Donations
+
+| Method | Path | Access | Description |
+| ------ | ---- | ------ | ----------- |
+| GET | `/stores?acceptsDonations=true` | P | Stores accepting donations |
+| POST | `/donations` | U | `{store, items, itemCount, method, pickupAddress?, preferredDate?}`; `store` may be an id, slug or name |
+| GET | `/me/donations` | U | The caller's donation offers |
+| POST | `/donations/:id/cancel` | U (donor) | From `pending` or `accepted` |
+| GET | `/stores/me/donations?status` | S | The store's donation inbox |
+| POST | `/donations/:id/respond` | S (receiving store) | `{decision: "accept" or "decline", note?}`, from `pending` |
+| POST | `/donations/:id/received` | S (receiving store) | From `accepted` |
+
+Status transitions are performed inside a transaction with a row lock, so that concurrent actions on the same offer cannot both succeed. Users other than the donor and the receiving store receive a 404 response, which does not reveal that the offer exists.
+
+### 11.8 Instagram Caption Format
 
 During synchronisation, each new image post becomes a draft listing. Captions of the following form are parsed into structured fields:
 
@@ -561,7 +642,7 @@ Material: Denim, Category: Jackets, Measurements: Chest 40 in
 
 Fields that cannot be parsed remain empty in the draft and must be completed by the seller before publication. Because the Instagram API requires a Business or Creator account and an access token, CSV import is provided as an alternative.
 
-### 11.7 CSV Import Format
+### 11.9 CSV Import Format
 
 The header row is `title,size,price,condition,category,material,measurements[,description]`. Each row is validated independently: valid rows become drafts, and invalid rows are reported with their row numbers.
 
@@ -594,7 +675,7 @@ When a shopper follows a store, the browser requests notification permission, an
 
 ```sh
 cd backend
-npm test                 # complete Jest suite: 117 unit and integration tests
+npm test                 # complete Jest suite: 134 unit and integration tests
 npm run test:unit        # logic tests without a database
 npm run test:integration # HTTP-level tests (Supertest) against a real PostgreSQL instance
 npm run coverage         # coverage report written to backend/coverage/
@@ -641,9 +722,21 @@ Integration tests start a temporary embedded PostgreSQL server on port 54329, or
 - analytics, impact estimation and service providers;
 - Instagram synchronisation against a simulated Graph API.
 
+**Community feed and donations:**
+- posting with and without photographs, and with tagged listings;
+- removal of uploaded files when a post is rejected or deleted;
+- likes (per user, idempotent) and comments;
+- moderation rights of authors, post owners and administrators;
+- absence of email addresses in public responses;
+- the donation opt-in and input validation;
+- every permitted and forbidden status transition, and the access rights of donor, store and third parties;
+- concurrent responses to one offer (exactly one succeeds);
+- notifications to store and donor;
+- the donated-pieces figure in the impact report.
+
 ### 13.4 Interface Tests
 
-The Postman collection (`backend/postman/thryft.postman_collection.json`) contains 66 requests intended to run in sequence. It may be imported into Postman or regenerated with `npm run postman`. Because authentication endpoints are rate-limited, consecutive runs require the API to be restarted.
+The Postman collection (`backend/postman/thryft.postman_collection.json`) contains 83 requests with 99 assertions, intended to run in sequence. It may be imported into Postman or regenerated with `npm run postman`. Because authentication endpoints are rate-limited, consecutive runs require the API to be restarted.
 
 ---
 
@@ -718,8 +811,16 @@ Uploaded images are written to local disk. On platforms with ephemeral file syst
 
 ## 17. Limitations and Future Work
 
-- **Instagram synchronisation** depends on a Business or Creator account and an access token, and is subject to Instagram's application review process.
+- **Instagram synchronisation** is implemented, and has been tested only against a simulated Graph API. It has the following limitations:
+  - Stores must paste an access token. The OAuth flow ("Connect with Instagram") is not implemented, and would require a Meta application identifier and secret.
+  - Long-lived tokens expire after 60 days and are not refreshed automatically.
+  - Only the 50 most recent posts are imported, because result pages are not followed.
+  - For carousel posts, only the cover image is imported.
+  - Synchronisation runs only on request; there is no scheduled synchronisation and no webhook subscription.
+  - Production use requires each store to hold a Business or Creator account, and the Meta application to pass review for the `instagram_business_basic` permission.
 - **Payments are deliberately outside the system's scope.** Transactions are completed through WhatsApp or Instagram after a reservation.
 - **WhatsApp number and Instagram handle** can be changed through the storefront settings form, but cannot be removed.
 - **Uploaded images are stored on local disk.** Object storage, such as Amazon S3, would be preferable for horizontally scaled deployments.
-- **Unimplemented features.** A community feed of user posts, a garment donation workflow, email address verification and email-based password reset have not been implemented. Each would require additional relations.
+- **Community moderation** relies on authors and administrators deleting content. There is no reporting mechanism and no automated content filtering.
+- **Donations** record the number of pieces but not their category, so they are not included in the estimates of textile mass and water.
+- **Unimplemented features.** Email address verification and email-based password reset have not been implemented.

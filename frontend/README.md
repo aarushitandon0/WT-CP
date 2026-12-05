@@ -31,8 +31,10 @@ npm run preview
 | Inventory       | #/inventory  | Upload a product image, import a CSV, edit and save a draft  |
 | Drop planner    | #/planner    | Select pieces, set a future IST time, complete a hold        |
 | Provider studio | #/studio     | Edit the business profile and check its live preview         |
-| Store settings  | #/storefront | Shipping policy, WhatsApp, Instagram, upcycler / customisation |
+| Store settings  | #/storefront | Storefront details, donation opt-in and donation inbox       |
 | Tailors         | #/tailors    | Alteration and upcycling studios by city                     |
+| Community       | #/community  | Post a find with a photo, tag a piece, like and comment      |
+| Donate          | #/donate     | Offer clothes to a participating store; track your offers    |
 | My closet       | #/closet     | Holds, saved pieces, followed stores, alerts, reviews        |
 | Settings        | #/settings   | Signed-in devices, sign out everywhere, change password      |
 | Admin           | #/admin      | Verified badge and account roles (admin@thryft.example)      |
@@ -54,6 +56,7 @@ Accounts, listings, image uploads, CSV import, followed stores, drops, holds, st
 - `src/Account.jsx` implements registration and sign-in.
 - `src/Settings.jsx` contains account settings (sessions, password) and the admin desk.
 - `src/Closet.jsx` is the shopper workspace.
+- `src/Community.jsx` is the community feed; `src/Donate.jsx` holds the donation page and the store's donation inbox.
 - `src/Studio.jsx` contains inventory, planner and service-provider forms.
 - `src/ui.jsx` and `src/data.js` contain reusable controls and catalogue fixtures.
 - `src/styles.css` defines the visual system and responsive layouts.

@@ -61,7 +61,7 @@ describe("wishlist and seller analytics", () => {
     expect(ins.mostWantedSizes[0]).toEqual({ size: "M", demand: 2 });
     expect(ins.followerGrowth).toHaveLength(8);
     expect(ins.followerGrowth.at(-1).followers).toBe(1);
-    expect(ins.impact).toEqual({ itemsGivenSecondLife: 0, kgWasteDiverted: 0, litresWaterSaved: 0 });
+    expect(ins.impact).toEqual({ itemsGivenSecondLife: 0, kgWasteDiverted: 0, litresWaterSaved: 0, piecesDonated: 0 });
 
     await api().delete(`/api/me/saved/${l.id}`).set(shopper.auth);
     expect((await api().get("/api/me/saved").set(shopper.auth)).body).toEqual([]);

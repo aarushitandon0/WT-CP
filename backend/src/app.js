@@ -52,6 +52,8 @@ function createApp() {
   app.use("/api/push", require("./routes/push"));
   app.use("/api/providers", require("./routes/providers"));
   app.use("/api/admin", require("./routes/admin"));
+  app.use("/api/posts", require("./routes/posts"));
+  app.use("/api/donations", require("./routes/donations"));
   app.get("/api/impact", async (_req, res) => res.json(await require("./services/impactService").platform()));
 
   app.use(notFoundHandler);

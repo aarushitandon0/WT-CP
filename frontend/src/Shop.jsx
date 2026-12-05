@@ -248,6 +248,7 @@ export function Catalogue({ home, initial = "", following, toggle, profile }) {
                     "litres of water saved",
                     Number(impact.litresWaterSaved).toLocaleString("en-IN"),
                   ],
+                  ["Pieces donated", impact.piecesDonated ?? 0],
                   ["Pieces on the rails", impact.piecesOnTheRails],
                   ["Independent stores", impact.stores],
                 ].map(([k, v]) => (
@@ -734,6 +735,11 @@ export function Detail({ id, profile, now }) {
             <button className="outline" onClick={toggleSave}>
               {item.saved ? "♥ Saved" : "♡ Save to closet"}
             </button>
+          )}
+          {item.status !== "draft" && (
+            <Link className="outline button" to={"community?listing=" + item.id}>
+              Share to community
+            </Link>
           )}
           {message && <p role="status">{message}</p>}
           {heldByMe && <Alterations city={item.city} />}

@@ -177,3 +177,65 @@ CREATE TABLE IF NOT EXISTS service_providers (
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS service_providers_city_idx ON service_providers (city, service_type);
+
+-- ── Community feed ──────────────────────────────────────────────────────────
+
+-- 11. POST: a note on the community feed, optionally with a photo and a tagged
+-- Thryft piece (e.g. "styled my new denim jacket").
+CREATE TABLE IF NOT EXISTS posts (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  author_id      uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  body           text NOT NULL CHECK (length(body) BETWEEN 1 AND 1000),
+  image_filename text, -- file in UPLOAD_DIR, served at /uploads/<filename>
+  listing_id     uuid REFERENCES listings (id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS posts_created_idx ON posts (created_at DESC);
+CREATE INDEX IF NOT EXISTS posts_author_idx ON posts (author_id);
+
+-- 12. POST_LIKE: one like per user per post.
+CREATE TABLE IF NOT EXISTS post_likes (
+  post_id    uuid NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+  user_id    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (post_id, user_id)
+);
+
+-- 13. POST_COMMENT: replies under a post.
+CREATE TABLE IF NOT EXISTS post_comments (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  post_id    uuid NOT NULL REFERENCES posts (id) ON DELETE CASCADE,
+  author_id  uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  body       text NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS post_comments_post_idx ON post_comments (post_id, created_at);
+
+-- ── Clothes donations ───────────────────────────────────────────────────────
+
+-- Stores opt in to receiving donated clothes.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS accepts_donations boolean NOT NULL DEFAULT false;
+
+-- 14. DONATION: clothes a person gives to a store, by drop-off or pickup.
+-- pending -> accepted -> received, or pending -> declined; the donor may
+-- cancel until the clothes are received.
+CREATE TABLE IF NOT EXISTS donations (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  donor_id       uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  store_id       uuid NOT NULL REFERENCES stores (id) ON DELETE CASCADE,
+  items          text NOT NULL CHECK (length(items) BETWEEN 1 AND 500),
+  item_count     integer NOT NULL CHECK (item_count BETWEEN 1 AND 100),
+  method         text NOT NULL CHECK (method IN ('dropoff', 'pickup')),
+  pickup_address text CHECK (length(pickup_address) <= 300),
+  preferred_date date,
+  status         text NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending', 'accepted', 'declined', 'received', 'cancelled')),
+  store_note     text CHECK (length(store_note) <= 300),
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  received_at    timestamptz,
+  CONSTRAINT donation_pickup_needs_address CHECK (method <> 'pickup' OR pickup_address IS NOT NULL),
+  CONSTRAINT donation_received_at CHECK ((status = 'received') = (received_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS donations_donor_idx ON donations (donor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS donations_store_idx ON donations (store_id, created_at DESC);

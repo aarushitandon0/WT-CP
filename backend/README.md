@@ -51,7 +51,7 @@ External: Instagram Graph API (ingestion) · browser push service (web-push / VA
 File storage: uploads/<uuid>.<ext>, referenced by LISTING.image_filename, served at /uploads/
 ```
 
-## Database — ten relations
+## Database: fourteen relations
 
 | # | Relation            | Purpose |
 |---|---------------------|---------|
@@ -65,6 +65,12 @@ File storage: uploads/<uuid>.<ext>, referenced by LISTING.image_filename, served
 | 8 | `reservations`      | 15-minute holds; after a completed sale the buyer can leave a **rating + review** (verified-purchase reviews) |
 | 9 | `push_subscriptions`| Browser Web Push endpoints |
 | 10| `service_providers` | Tailor / upcycler studio profiles |
+| 11| `posts`             | Community feed posts: body, optional photo, optional tagged listing |
+| 12| `post_likes`        | One like per user per post |
+| 13| `post_comments`     | Comments on posts |
+| 14| `donations`         | Clothes donation offers: donor, store, pieces, drop-off or pickup, status (pending, accepted, declined, received, cancelled) |
+
+`stores.accepts_donations` marks stores that take donations.
 
 Indexes: GIN full-text index `listings_search_idx` on the generated tsvector (title, category, material, city, description); combined B-tree `listings_city_category_price_idx (city, category, price)`. Integrity rules live in the database too: a CHECK stops incomplete listings from going public, a partial unique index allows only one open hold per listing, and a CHECK only allows reviews on completed sales.
 
@@ -90,8 +96,8 @@ Indexes: GIN full-text index `listings_search_idx` on the generated tsvector (ti
 | Impact tracker (items given a second life, kg diverted, water saved) | `GET /api/impact`, also per store in insights |
 | Heritage / vintage category                          | categories are free text (e.g. "Heritage") |
 | Auth: JWT access, rotating refresh, bcrypt, RBAC over four roles | `src/routes/auth.js`, `src/middleware/auth.js` |
-
-Not built (would need relations beyond the ten): the community feed of user posts and the clothes-donation flow. Both are good "future work" items.
+| Community feed: posts with photos and tagged pieces, likes, comments, author/admin moderation | `/api/posts` |
+| Clothes donations: opt-in stores, drop-off or pickup offers, accept/decline, received, donor cancel, notifications, counted in impact | `/api/donations`, `GET /api/me/donations`, `GET /api/stores/me/donations` |
 
 ## API reference
 
@@ -112,6 +118,10 @@ All bodies are JSON. Errors look like `{ "error": { "code", "message", "details?
 
 **Admin** 🛡 — `GET /api/admin/stores` · `PATCH /api/admin/stores/:id {verified}` · `GET /api/admin/users?role` · `PATCH /api/admin/users/:id {role}`
 
+**Community feed**: `GET /api/posts?author&limit&offset` (public) · `GET /api/posts/:id` (public) · `POST /api/posts` (JSON or multipart with `image`; `{body, listingId?}`) · `DELETE /api/posts/:id` (author or admin) · `PUT|DELETE /api/posts/:id/like` · `GET|POST /api/posts/:id/comments` · `DELETE /api/posts/:id/comments/:commentId` (comment author, post author or admin)
+
+**Clothes donations**: `GET /api/stores?acceptsDonations=true` (public) · `POST /api/donations {store, items, itemCount, method, pickupAddress?, preferredDate?}` · `GET /api/me/donations` · `POST /api/donations/:id/cancel` (donor) · `GET /api/stores/me/donations?status` (store) · `POST /api/donations/:id/respond {decision, note?}` (store) · `POST /api/donations/:id/received` (store)
+
 ### Instagram caption format
 
 Sync turns each new image post into a draft. Sellers caption posts like:
@@ -127,7 +137,7 @@ Missing fields stay blank in the draft; the seller completes them before publish
 ## Testing
 
 ```sh
-npm test                 # all Jest suites (unit + integration), 117 tests
+npm test                 # all Jest suites (unit + integration), 134 tests
 npm run test:unit        # pure logic, no database
 npm run test:integration # Supertest against a real PostgreSQL
 npm run coverage         # ≈91% statements
@@ -136,7 +146,7 @@ npm run test:postman     # Postman collection via Newman (needs `npm run db:seed
 
 - **Unit (Jest)** — caption parser, token encryption, JWT verification, RBAC middleware, image sniffing, validation schemas, slug / impact / message helpers.
 - **Integration (Supertest)** — a throwaway embedded PostgreSQL starts automatically on port 54329 (or set `TEST_DATABASE_URL`). Covers registration, login, refresh rotation and reuse detection, RBAC, listing CRUD and ownership, uploads, full-text search and filters, CSV import, exclusive holds (5 concurrent buyers → exactly 1 wins), sale completion and reviews, drop scheduling and publication, push → email fallback, saved-search alerts, wishlist, analytics, impact, providers, push subscriptions, and Instagram sync against a fake Graph API.
-- **Interface (Postman)** — `postman/thryft.postman_collection.json`, 66 requests, run in order. Import into Postman, or regenerate with `npm run postman`. The auth rate limit (20 per 15 min) means back-to-back runs need an API restart.
+- **Interface (Postman)** — `postman/thryft.postman_collection.json`, 83 requests with 99 assertions, run in order. Import into Postman, or regenerate with `npm run postman`. The auth rate limit (20 per 15 min) means back-to-back runs need an API restart.
 
 ## Security notes
 

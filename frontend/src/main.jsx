@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { Catalogue, Detail, Drops, Store, Tailors } from "./Shop";
 import { Inventory, Planner, Storefront, Studio } from "./Studio";
 import { Admin, Settings } from "./Settings";
+import { Community } from "./Community";
+import { Donate } from "./Donate";
 import { Account } from "./Account";
 import { Closet } from "./Closet";
 import { Link, go, homeFor, workspace } from "./ui";
@@ -20,6 +22,8 @@ const links = [
   ["stores", "Stores"],
   ["drops", "Drops"],
   ["tailors", "Tailors"],
+  ["community", "Community"],
+  ["donate", "Donate"],
 ];
 function App() {
   const [route, setRoute] = useState(location.hash.slice(2)),
@@ -171,6 +175,18 @@ function App() {
       break;
     case "tailors":
       view = <Tailors />;
+      break;
+    case "community":
+      view = (
+        <Community
+          key={route}
+          profile={profile}
+          tag={new URLSearchParams(query).get("listing") || ""}
+        />
+      );
+      break;
+    case "donate":
+      view = <Donate key={profile?.email} profile={profile} />;
       break;
     case "settings":
       view = (

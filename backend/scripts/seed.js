@@ -22,6 +22,14 @@ function copyArt(name) {
   return filename;
 }
 
+// Posts get their own copy: deleting a post deletes its image file, which
+// must never take a listing's photo with it.
+function postImage(name) {
+  const filename = `seed-post-${name}.webp`;
+  fs.copyFileSync(path.join(ART, name + ".webp"), path.join(config.uploads.dir, filename));
+  return filename;
+}
+
 async function user(db, email, role, name, city) {
   const hash = await bcrypt.hash(PASSWORD, 10);
   const { rows } = await db.query(
@@ -68,7 +76,8 @@ async function main() {
   await applySchema();
   await withTransaction(async (db) => {
     await db.query(`TRUNCATE users, refresh_tokens, stores, listings, drops, drop_items, follows,
-                    reservations, push_subscriptions, service_providers CASCADE`);
+                    reservations, push_subscriptions, service_providers, posts, post_likes,
+                    post_comments, donations CASCADE`);
 
     await user(db, "admin@thryft.example", "admin", "Thryft Admin", "Mumbai");
     const shopper = await user(db, "shopper@thryft.example", "shopper", "Riya", "Pune");
@@ -126,6 +135,40 @@ async function main() {
       `INSERT INTO reservations (listing_id, buyer_id, status, expires_at, rating, review, reviewed_at)
        VALUES ($1, $2, 'completed', now() - interval '4 days', 5, 'Exactly as described, measurements were spot on.', now() - interval '3 days')`,
       [ids.sold, buyer2],
+    );
+
+    // Community feed: a few posts, one with a tagged piece, with likes and comments.
+    const post = async (author, body, extra = {}, hoursAgo = 1) =>
+      (
+        await db.query(
+          `INSERT INTO posts (author_id, body, listing_id, image_filename, created_at)
+           VALUES ($1, $2, $3, $4, now() - $5 * interval '1 hour') RETURNING id`,
+          [author, body, extra.listingId || null, extra.image || null, hoursAgo],
+        )
+      ).rows[0].id;
+    const p1 = await post(sundayOwner, "Saturday drop preview: cropped denim and gingham, all measured and steamed. Follow us to get the alert at 7 PM.", { listingId: ids.denim }, 20);
+    const p2 = await post(buyer2, "Picked up this cutwork kurta from Hem & Haw last week. The measurements were exact and it arrived in two days.", { image: postImage("blouse") }, 6);
+    const p3 = await post(shopper, "Any tailors in Pune who can take in a slip dress at the waist? Asking before the drop.", {}, 2);
+    await db.query(
+      `INSERT INTO post_likes (post_id, user_id) VALUES ($1, $2), ($1, $3), ($4, $2), ($5, $6)`,
+      [p1, shopper, buyer2, p2, p3, sundayOwner],
+    );
+    await db.query(
+      `INSERT INTO post_comments (post_id, author_id, body, created_at) VALUES
+       ($1, $2, 'Setting a reminder now.', now() - interval '19 hours'),
+       ($3, $4, 'Hem House in Koregaon Park does waist alterations in two days.', now() - interval '1 hour')`,
+      [p1, shopper, p3, hemOwner],
+    );
+
+    // Clothes donations: two stores accept them; one offer of each status a store sees first.
+    await db.query(`UPDATE stores SET accepts_donations = true WHERE id = ANY($1::uuid[])`, [[sunday, loop]]);
+    await db.query(
+      `INSERT INTO donations (donor_id, store_id, items, item_count, method, pickup_address, preferred_date, status, store_note, received_at, created_at)
+       VALUES
+       ($1, $2, 'Three cotton kurtas (M) and a linen shirt, all washed', 4, 'dropoff', NULL, NULL, 'pending', NULL, NULL, now() - interval '3 hours'),
+       ($3, $2, 'Two pairs of jeans (30, 32) and a denim jacket', 3, 'pickup', 'Flat 4, Sea View, Bandra West', current_date + 3, 'accepted', 'We will call before coming.', NULL, now() - interval '2 days'),
+       ($1, $4, 'Five old sarees for reworking', 5, 'dropoff', NULL, NULL, 'received', 'Thank you, these will become wrap dresses.', now() - interval '6 days', now() - interval '9 days')`,
+      [shopper, sunday, buyer2, loop],
     );
 
     const tailor = await user(db, "hemhouse@thryft.example", "provider", "Hem House", "Pune");

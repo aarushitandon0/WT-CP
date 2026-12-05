@@ -7,7 +7,8 @@ const api = () => request(app);
 
 async function resetDb() {
   await pool.query(`TRUNCATE users, refresh_tokens, stores, listings, drops, drop_items, follows,
-                    reservations, push_subscriptions, service_providers CASCADE`);
+                    reservations, push_subscriptions, service_providers, posts, post_likes,
+                    post_comments, donations CASCADE`);
 }
 
 let n = 0;

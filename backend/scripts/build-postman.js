@@ -193,6 +193,54 @@ const folders = [
       req("Non-admin → 403", "GET", "/api/admin/users", { auth: "storeToken", tests: [status(403)] }),
     ],
   },
+  {
+    name: "6 · Community feed",
+    item: [
+      req("Feed (public)", "GET", "/api/posts", { tests: [status(200), `pm.test("seeded posts", () => pm.expect(pm.response.json().length).to.be.above(0));`] }),
+      req("Post without account → 401", "POST", "/api/posts", { body: { body: "hi" }, tests: [status(401)] }),
+      req("Create post", "POST", "/api/posts", {
+        auth: "shopperToken",
+        body: { body: "Postman find of the day" },
+        tests: [status(201), save("postId", "pm.response.json().id")],
+      }),
+      req("Like post", "PUT", "/api/posts/{{postId}}/like", {
+        auth: "storeToken",
+        tests: [status(200), `pm.test("liked", () => pm.expect(pm.response.json().likedByMe).to.eql(true));`],
+      }),
+      req("Comment", "POST", "/api/posts/{{postId}}/comments", { auth: "storeToken", body: { body: "Lovely!" }, tests: [status(201)] }),
+      req("Comments", "GET", "/api/posts/{{postId}}/comments", { tests: [status(200)] }),
+      req("Delete someone else's post → 403", "DELETE", "/api/posts/{{postId}}", { auth: "storeToken", tests: [status(403)] }),
+      req("Delete own post", "DELETE", "/api/posts/{{postId}}", { auth: "shopperToken", tests: [status(204)] }),
+    ],
+  },
+  {
+    name: "7 · Clothes donations",
+    item: [
+      req("Stores accepting donations", "GET", "/api/stores?acceptsDonations=true", { tests: [status(200)] }),
+      req("Pickup without address → 400", "POST", "/api/donations", {
+        auth: "shopperToken",
+        body: { store: "sunday-archive", items: "Two shirts", itemCount: 2, method: "pickup" },
+        tests: [status(400)],
+      }),
+      req("Offer donation", "POST", "/api/donations", {
+        auth: "shopperToken",
+        body: { store: "sunday-archive", items: "Two cotton shirts, washed", itemCount: 2, method: "dropoff" },
+        tests: [status(201), save("donationId", "pm.response.json().id")],
+      }),
+      req("My donations", "GET", "/api/me/donations", { auth: "shopperToken", tests: [status(200)] }),
+      req("Store inbox", "GET", "/api/stores/me/donations?status=pending", { auth: "storeToken", tests: [status(200)] }),
+      req("Received before accepting → 409", "POST", "/api/donations/{{donationId}}/received", { auth: "storeToken", tests: [status(409)] }),
+      req("Store accepts", "POST", "/api/donations/{{donationId}}/respond", {
+        auth: "storeToken",
+        body: { decision: "accept", note: "Drop off any weekday after 11." },
+        tests: [status(200)],
+      }),
+      req("Store marks received", "POST", "/api/donations/{{donationId}}/received", { auth: "storeToken", tests: [status(200)] }),
+      req("Impact counts donated pieces", "GET", "/api/impact", {
+        tests: [status(200), `pm.test("donations counted", () => pm.expect(pm.response.json().piecesDonated).to.be.above(0));`],
+      }),
+    ],
+  },
 ];
 
 const collection = {
