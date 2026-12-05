@@ -112,4 +112,26 @@ router.post("/password", authLimiter, authenticate, validate({ body: s.passwordC
   res.status(204).end();
 });
 
+// ── Email verification and password reset ──
+router.post("/verify-email", authLimiter, sameOriginOnly, validate({ body: s.emailToken }), async (req, res) => {
+  res.json(await auth.verifyEmail(req.valid.body.token));
+});
+
+router.post("/verify-email/resend", authLimiter, authenticate, async (req, res) => {
+  await auth.resendVerification(req.user);
+  res.status(202).json({ sent: true });
+});
+
+// Same answer whether or not the address has an account.
+router.post("/password/forgot", authLimiter, sameOriginOnly, validate({ body: s.passwordForgot }), async (req, res) => {
+  await auth.forgotPassword(req.valid.body.email);
+  res.status(202).json({ sent: true });
+});
+
+router.post("/password/reset", authLimiter, sameOriginOnly, validate({ body: s.passwordReset }), async (req, res) => {
+  await auth.resetPassword(req.valid.body);
+  clearSession(res);
+  res.status(204).end();
+});
+
 module.exports = router;

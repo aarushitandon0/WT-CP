@@ -66,6 +66,18 @@ export function Settings({ profile, onProfile }) {
       setBusy(false);
     }
   }
+  async function resendVerification() {
+    setBusy(true);
+    setStatus("");
+    try {
+      await api("/api/auth/verify-email/resend", { method: "POST" });
+      setStatus("A new link has been sent to " + profile.email + ". It expires in 48 hours.");
+    } catch (error) {
+      setStatus(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function revoke(s) {
     setStatus("");
     try {
@@ -109,6 +121,7 @@ export function Settings({ profile, onProfile }) {
       <dl className="panel">
         {[
           ["Email", profile.email],
+          ["Email status", profile.emailVerified ? "Verified" : "Not verified"],
           ["Account type", profile.role],
           ["Name", profile.handle],
           ["City", profile.city || "—"],
@@ -119,6 +132,13 @@ export function Settings({ profile, onProfile }) {
           </div>
         ))}
       </dl>
+      {!profile.emailVerified && (
+        <p>
+          <button className="outline" disabled={busy} onClick={resendVerification}>
+            Send a new verification link
+          </button>
+        </p>
+      )}
       {status && <p role="status">{status}</p>}
       <h2>Signed-in devices</h2>
       <p>

@@ -33,8 +33,15 @@ function defaultMailer() {
     : nodemailer.createTransport({ jsonTransport: true });
   return async (message) => {
     const info = await transport.sendMail({ from: config.mail.from, ...message });
-    if (!config.mail.host && !config.isTest)
+    if (!config.mail.host && !config.isTest) {
       console.log(`[mail] (not sent, no SMTP configured) to=${message.to} subject="${message.subject}"`);
+      // In development the links are printed, so email verification and
+      // password reset can be tried without SMTP. Never in production, where
+      // a logged reset link would let anyone with log access take an account.
+      if (!config.isProd)
+        for (const link of (message.text || "").match(/https?:\/\/\S+/g) || [])
+          console.log(`[mail]   link: ${link}`);
+    }
     return info;
   };
 }
@@ -164,7 +171,14 @@ function notifyPeopleInBackground(people, pushMessage, emailMessage) {
   });
 }
 
+// One transactional email (address verification, password reset). Errors
+// reach the caller, which decides whether they matter.
+async function sendEmail(message) {
+  return transports().sendMail(message);
+}
+
 module.exports = {
+  sendEmail, escapeHtml,
   notifyDropFollowers, notifyAlertMatches, notifyAlertMatchesInBackground, notifyPeopleInBackground,
   setTransports, pushEnabled, dropMessage,
 };

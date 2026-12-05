@@ -14,6 +14,7 @@ const toListing = (r) =>
     city: r.city,
     image: r.image_filename ? UPLOAD_PATH + r.image_filename : null,
     imageFilename: r.image_filename,
+    gallery: (r.gallery || []).map((f) => UPLOAD_PATH + f),
     status: r.status,
     source: r.source,
     storeId: r.store_id,
@@ -144,8 +145,8 @@ const FIELDS = {
 async function create(db, storeId, city, data) {
   const { rows } = await db.query(
     `INSERT INTO listings (store_id, city, title, description, size, price, condition,
-       category, material, measurements, image_filename, status, source, instagram_media_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       category, material, measurements, image_filename, status, source, instagram_media_id, gallery)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      RETURNING id`,
     [
       storeId,
@@ -162,6 +163,7 @@ async function create(db, storeId, city, data) {
       data.status || "draft",
       data.source || "manual",
       data.instagramMediaId ?? null,
+      data.gallery || [],
     ],
   );
   return findById(db, rows[0].id);
@@ -194,7 +196,7 @@ async function setStatusMany(db, ids, status, { onlyFrom } = {}) {
 
 async function remove(db, id) {
   const { rows } = await db.query(
-    `DELETE FROM listings WHERE id = $1 RETURNING image_filename`,
+    `DELETE FROM listings WHERE id = $1 RETURNING image_filename, gallery, instagram_media_id, store_id`,
     [id],
   );
   return rows[0] || null;
@@ -212,7 +214,23 @@ async function existingMediaIds(db, ids) {
   return new Set(rows.map((r) => r.instagram_media_id));
 }
 
+// Instagram data deletion: unpublished imports are removed (their files are
+// returned for cleanup); published pieces stay but lose the Instagram media id.
+async function removeInstagramImports(db, storeId) {
+  const { rows } = await db.query(
+    `DELETE FROM listings WHERE store_id = $1 AND source = 'instagram' AND status = 'draft'
+     RETURNING image_filename, gallery`,
+    [storeId],
+  );
+  await db.query(
+    `UPDATE listings SET instagram_media_id = NULL WHERE store_id = $1 AND instagram_media_id IS NOT NULL`,
+    [storeId],
+  );
+  return rows.flatMap((r) => [r.image_filename, ...(r.gallery || [])]).filter(Boolean);
+}
+
 module.exports = {
+  removeInstagramImports,
   toListing, toPrefixQuery, search, facets, findById, findManyForStore, findPublicByIds, listForStore,
   create, update, setStatusMany, remove, incrementViews, existingMediaIds,
 };

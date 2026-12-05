@@ -14,7 +14,11 @@ beforeEach(async () => {
       if (sub.endpoint.includes("gone")) throw Object.assign(new Error("gone"), { statusCode: 410 });
       pushed.push({ endpoint: sub.endpoint, payload: JSON.parse(payload) });
     },
-    mail: async (msg) => mailed.push(msg),
+    // Only notification email is under test here; sign-up also sends a
+    // verification email, which is covered in account-email.test.js.
+    mail: async (msg) => {
+      if (!msg.subject.startsWith("Confirm your email")) mailed.push(msg);
+    },
   });
   seller = await signUp("store", { handle: "Sunday Archive", city: "Mumbai" });
   fan = await signUp("shopper");

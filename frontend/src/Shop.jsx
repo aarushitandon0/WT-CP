@@ -592,7 +592,8 @@ export function Detail({ id, profile, now }) {
     item = result.data;
   const [mine, setMine] = useState(null),
     [message, setMessage] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [photo, setPhoto] = useState(null);
   const heldByMe = Boolean(item?.hold?.mine);
   // My own hold on this piece carries the seller's Instagram / WhatsApp links.
   useEffect(() => {
@@ -670,11 +671,31 @@ export function Detail({ id, profile, now }) {
     result.reload();
   }
   const contact = (heldByMe && mine?.contact) || {};
+  // Cover photo first, then the rest (e.g. every slide of an Instagram carousel).
+  const photos = [item.image, ...(item.gallery || [])];
+  const shown = photos.includes(photo) ? photo : item.image;
   return (
     <main>
       <Link to="browse">← Back to browse</Link>
       <div className="detail">
-        <img src={item.image} alt={item.title} />
+        <div className="photos">
+          <img src={shown} alt={item.title} />
+          {photos.length > 1 && (
+            <div className="thumbs" role="group" aria-label="Photos">
+              {photos.map((src, i) => (
+                <button
+                  key={src}
+                  type="button"
+                  aria-pressed={src === shown}
+                  aria-label={"Photo " + (i + 1) + " of " + photos.length}
+                  onClick={() => setPhoto(src)}
+                >
+                  <img src={src} alt="" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div>
           <h1>{item.title}</h1>
           <h2>

@@ -1,7 +1,15 @@
-const COLUMNS = "id, email, role, display_name, city, created_at";
+const COLUMNS = "id, email, role, display_name, city, email_verified_at, created_at";
 
 const toUser = (r) =>
-  r && { id: r.id, email: r.email, role: r.role, handle: r.display_name, city: r.city, createdAt: r.created_at };
+  r && {
+    id: r.id,
+    email: r.email,
+    role: r.role,
+    handle: r.display_name,
+    city: r.city,
+    emailVerified: Boolean(r.email_verified_at),
+    createdAt: r.created_at,
+  };
 
 async function create(db, { email, passwordHash, role, displayName, city }) {
   const { rows } = await db.query(
@@ -52,4 +60,20 @@ async function setPassword(db, id, hash) {
   await db.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [id, hash]);
 }
 
-module.exports = { create, findByEmailWithHash, findById, list, setRole, passwordHash, setPassword };
+async function findByEmail(db, email) {
+  const { rows } = await db.query(`SELECT ${COLUMNS} FROM users WHERE email = $1`, [email]);
+  return toUser(rows[0]) || null;
+}
+
+// Keeps the first verification time if the address was already verified.
+async function markEmailVerified(db, id) {
+  await db.query(
+    `UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = $1`,
+    [id],
+  );
+}
+
+module.exports = {
+  create, findByEmailWithHash, findByEmail, findById, list, setRole, passwordHash, setPassword,
+  markEmailVerified,
+};

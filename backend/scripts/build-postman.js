@@ -241,6 +241,65 @@ const folders = [
       }),
     ],
   },
+  {
+    name: "8 · Email verification and password reset",
+    item: [
+      login("shopper for email checks", "shopper@thryft.example", "shopperToken"),
+      req("Demo account is verified", "GET", "/api/auth/me", {
+        auth: "shopperToken",
+        tests: [status(200), `pm.test("emailVerified", () => pm.expect(pm.response.json().user.emailVerified).to.eql(true));`],
+      }),
+      req("Resend when already verified → 409", "POST", "/api/auth/verify-email/resend", { auth: "shopperToken", tests: [status(409)] }),
+      req("Verify with an unknown link → 400", "POST", "/api/auth/verify-email", {
+        body: { token: "unknown-token-unknown-token-unknown-token" },
+        tests: [status(400)],
+      }),
+      req("Forgot password, unknown address → 202", "POST", "/api/auth/password/forgot", {
+        body: { email: "nobody@thryft.example" },
+        tests: [status(202), `pm.test("same answer", () => pm.expect(pm.response.json()).to.eql({ sent: true }));`],
+      }),
+      req("Forgot password, known address → 202", "POST", "/api/auth/password/forgot", {
+        body: { email: "kabir@thryft.example" },
+        tests: [status(202), `pm.test("same answer", () => pm.expect(pm.response.json()).to.eql({ sent: true }));`],
+      }),
+      req("Reset with a short password → 400", "POST", "/api/auth/password/reset", {
+        body: { token: "unknown-token-unknown-token-unknown-token", newPassword: "short" },
+        tests: [status(400)],
+      }),
+      req("Reset with an unknown link → 400", "POST", "/api/auth/password/reset", {
+        body: { token: "unknown-token-unknown-token-unknown-token", newPassword: "a-long-new-password" },
+        tests: [status(400)],
+      }),
+    ],
+  },
+  {
+    name: "9 · Instagram connection",
+    item: [
+      login("store for Instagram", "sunday@thryft.example", "storeToken"),
+      req("Connection status", "GET", "/api/stores/me/instagram", {
+        auth: "storeToken",
+        tests: [status(200), `pm.test("reports OAuth availability", () => pm.expect(pm.response.json().oauthAvailable).to.be.a("boolean"));`],
+      }),
+      req("Automatic import before connecting → 400", "PATCH", "/api/stores/me/instagram", {
+        auth: "storeToken",
+        body: { autoSync: true },
+        tests: [status(400)],
+      }),
+      req("Start Instagram Login (503 without an Instagram app)", "POST", "/api/stores/me/instagram/authorize", {
+        auth: "storeToken",
+        tests: [`pm.test("status is one of [200, 503]", () => pm.expect([200, 503]).to.include(pm.response.code));`],
+      }),
+      req("Shopper cannot connect → 403", "POST", "/api/stores/me/instagram/authorize", { auth: "shopperToken", tests: [status(403)] }),
+      // The redirect itself is under test, so it is not followed.
+      Object.assign(
+        req("Callback without a matching browser lands with an error", "GET", "/api/instagram/callback?code=x&state=y", {
+          tests: [status(303), `pm.test("back to store settings", () => pm.expect(pm.response.headers.get("Location")).to.include("#/storefront?instagram=error"));`],
+        }),
+        { protocolProfileBehavior: { followRedirects: false } },
+      ),
+      req("Unknown deletion code → 404", "GET", "/api/instagram/data-deletion?code=nonsense", { tests: [status(404)] }),
+    ],
+  },
 ];
 
 const collection = {

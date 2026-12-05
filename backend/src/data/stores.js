@@ -149,10 +149,47 @@ async function reviews(db, storeId, { limit, offset }) {
   }));
 }
 
-async function setInstagram(db, id, { handle, token }) {
+// ── Instagram connection (the token is AES-256-GCM ciphertext) ──
+
+const IG_STATUS = `instagram_handle, instagram_token IS NOT NULL AS connected,
+  instagram_token_expires_at, instagram_token_refreshed_at, instagram_synced_at,
+  instagram_auto_sync, instagram_error`;
+
+async function instagramStatus(db, id) {
+  const { rows } = await db.query(`SELECT ${IG_STATUS} FROM stores WHERE id = $1`, [id]);
+  const r = rows[0];
+  return (
+    r && {
+      handle: r.instagram_handle,
+      connected: r.connected,
+      tokenExpiresAt: r.instagram_token_expires_at,
+      tokenRefreshedAt: r.instagram_token_refreshed_at,
+      syncedAt: r.instagram_synced_at,
+      autoSync: r.instagram_auto_sync,
+      error: r.instagram_error,
+    }
+  );
+}
+
+async function setInstagramConnection(db, id, { handle, token, accountIds, expiresAt }) {
   await db.query(
-    `UPDATE stores SET instagram_handle = $2, instagram_token = $3 WHERE id = $1`,
-    [id, handle, token],
+    `UPDATE stores SET instagram_handle = $2, instagram_token = $3, instagram_account_ids = $4,
+       instagram_token_expires_at = $5, instagram_token_refreshed_at = now(), instagram_error = NULL,
+       instagram_oauth_state = NULL, instagram_oauth_expires_at = NULL
+     WHERE id = $1`,
+    [id, handle, token, [...new Set(accountIds.filter(Boolean).map(String))], expiresAt || null],
+  );
+}
+
+// Forgets the token; the public handle stays on the storefront.
+async function clearInstagram(db, id) {
+  await db.query(
+    `UPDATE stores SET instagram_token = NULL, instagram_account_ids = '{}',
+       instagram_token_expires_at = NULL, instagram_token_refreshed_at = NULL,
+       instagram_auto_sync = false, instagram_error = NULL,
+       instagram_oauth_state = NULL, instagram_oauth_expires_at = NULL
+     WHERE id = $1`,
+    [id],
   );
 }
 
@@ -161,11 +198,101 @@ async function getInstagramToken(db, id) {
   return rows[0]?.instagram_token || null;
 }
 
+async function setInstagramToken(db, id, { token, expiresAt }) {
+  await db.query(
+    `UPDATE stores SET instagram_token = $2, instagram_token_expires_at = $3,
+       instagram_token_refreshed_at = now(), instagram_error = NULL
+     WHERE id = $1`,
+    [id, token, expiresAt || null],
+  );
+}
+
+async function setInstagramError(db, id, message) {
+  await db.query(`UPDATE stores SET instagram_error = $2 WHERE id = $1`, [id, message]);
+}
+
+async function setInstagramAutoSync(db, id, on) {
+  await db.query(`UPDATE stores SET instagram_auto_sync = $2 WHERE id = $1`, [id, on]);
+}
+
 async function markSynced(db, id) {
-  await db.query(`UPDATE stores SET instagram_synced_at = now() WHERE id = $1`, [id]);
+  await db.query(`UPDATE stores SET instagram_synced_at = now(), instagram_error = NULL WHERE id = $1`, [id]);
+}
+
+async function setOAuthState(db, id, stateHash, expiresAt) {
+  await db.query(
+    `UPDATE stores SET instagram_oauth_state = $2, instagram_oauth_expires_at = $3 WHERE id = $1`,
+    [id, stateHash, expiresAt],
+  );
+}
+
+// Consumes a pending OAuth state: it matches at most once, and only in time.
+async function takeOAuthState(db, stateHash) {
+  const { rows } = await db.query(
+    // RETURNING sees the updated row, so the expiry is read from the old one.
+    `UPDATE stores s SET instagram_oauth_state = NULL, instagram_oauth_expires_at = NULL
+     FROM (SELECT id, instagram_oauth_expires_at FROM stores WHERE instagram_oauth_state = $1 FOR UPDATE) old
+     WHERE s.id = old.id
+     RETURNING s.id, s.owner_id, old.instagram_oauth_expires_at AS expires_at`,
+    [stateHash],
+  );
+  const r = rows[0];
+  return r && new Date(r.expires_at) > new Date() ? { id: r.id, ownerId: r.owner_id } : null;
+}
+
+async function findByInstagramAccount(db, accountId) {
+  const { rows } = await db.query(
+    `SELECT id FROM stores WHERE $1 = ANY(instagram_account_ids)`,
+    [String(accountId)],
+  );
+  return rows.map((r) => r.id);
+}
+
+async function dismissedMedia(db, id) {
+  const { rows } = await db.query(`SELECT instagram_dismissed_media FROM stores WHERE id = $1`, [id]);
+  return new Set(rows[0]?.instagram_dismissed_media || []);
+}
+
+async function dismissMedia(db, id, mediaId) {
+  await db.query(
+    `UPDATE stores SET instagram_dismissed_media = array_append(instagram_dismissed_media, $2)
+     WHERE id = $1 AND NOT ($2 = ANY(instagram_dismissed_media))`,
+    [id, mediaId],
+  );
+}
+
+async function clearDismissedMedia(db, id) {
+  await db.query(`UPDATE stores SET instagram_dismissed_media = '{}' WHERE id = $1`, [id]);
+}
+
+// Long-lived tokens last 60 days and can be refreshed once they are a day old.
+// Tokens close to expiry (or of unknown expiry) are refreshed; stores waiting
+// for the seller to reconnect are left alone.
+async function dueForTokenRefresh(db) {
+  const { rows } = await db.query(
+    `SELECT id FROM stores
+     WHERE instagram_token IS NOT NULL AND instagram_error IS NULL
+       AND (instagram_token_refreshed_at IS NULL OR instagram_token_refreshed_at < now() - interval '1 day')
+       AND (instagram_token_expires_at IS NULL OR instagram_token_expires_at < now() + interval '10 days')`,
+  );
+  return rows.map((r) => r.id);
+}
+
+async function dueForSync(db, hours) {
+  const { rows } = await db.query(
+    `SELECT id, owner_id FROM stores
+     WHERE instagram_auto_sync AND instagram_token IS NOT NULL AND instagram_error IS NULL
+       AND (instagram_synced_at IS NULL OR instagram_synced_at < now() - make_interval(hours => $1))`,
+    [hours],
+  );
+  return rows.map((r) => ({ id: r.id, ownerId: r.owner_id }));
 }
 
 module.exports = {
   create, slugTaken, findByOwner, findById, findByKey, list, update,
-  setVerified, reviews, setInstagram, getInstagramToken, markSynced,
+  setVerified, reviews,
+  instagramStatus, setInstagramConnection, clearInstagram, getInstagramToken, setInstagramToken,
+  setInstagramError, setInstagramAutoSync, markSynced, setOAuthState, takeOAuthState,
+  findByInstagramAccount, dismissedMedia, dismissMedia, clearDismissedMedia,
+  dueForTokenRefresh, dueForSync,
 };

@@ -115,9 +115,15 @@ async function update(user, id, data, file) {
 }
 
 async function remove(user, id) {
-  const listing = await ownedListing(pool, user, id);
-  const removed = await listings.remove(pool, listing.id);
+  const removed = await withTransaction(async (db) => {
+    const listing = await ownedListing(db, user, id, { forUpdate: true });
+    const row = await listings.remove(db, listing.id);
+    // A deleted Instagram import is not brought back by the next sync.
+    if (row?.instagram_media_id) await stores.dismissMedia(db, row.store_id, row.instagram_media_id);
+    return row;
+  });
   deleteUpload(removed?.image_filename);
+  for (const f of removed?.gallery || []) deleteUpload(f);
 }
 
 async function listMine(user, status) {

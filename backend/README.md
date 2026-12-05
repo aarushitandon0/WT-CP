@@ -47,11 +47,11 @@ Browser (React SPA + sw.js push handler)
      └─ Scheduler (src/jobs/scheduler.js, every 30 s): publish due drops → notify
         followers (Web Push, email fallback) → match saved-search alerts → expire holds
 
-External: Instagram Graph API (ingestion) · browser push service (web-push / VAPID) · SMTP (nodemailer)
+External: Instagram API with Instagram Login (OAuth, ingestion) · browser push service (web-push / VAPID) · SMTP (nodemailer)
 File storage: uploads/<uuid>.<ext>, referenced by LISTING.image_filename, served at /uploads/
 ```
 
-## Database: fourteen relations
+## Database: fifteen relations
 
 | # | Relation            | Purpose |
 |---|---------------------|---------|
@@ -70,7 +70,9 @@ File storage: uploads/<uuid>.<ext>, referenced by LISTING.image_filename, served
 | 13| `post_comments`     | Comments on posts |
 | 14| `donations`         | Clothes donation offers: donor, store, pieces, drop-off or pickup, status (pending, accepted, declined, received, cancelled) |
 
-`stores.accepts_donations` marks stores that take donations.
+| 15| `email_tokens`      | Single-use emailed links (verify email, reset password): SHA-256 of the token, purpose, expiry, used time |
+
+`stores.accepts_donations` marks stores that take donations. `users.email_verified_at` records email verification. The Instagram columns on `stores` hold the encrypted token, its expiry and last renewal, the Instagram account ids, the auto-import flag, a reconnect message, the hashed pending OAuth state, and media whose imported draft was deleted. `listings.gallery` holds extra photos (carousel slides).
 
 Indexes: GIN full-text index `listings_search_idx` on the generated tsvector (title, category, material, city, description); combined B-tree `listings_city_category_price_idx (city, category, price)`. Integrity rules live in the database too: a CHECK stops incomplete listings from going public, a partial unique index allows only one open hold per listing, and a CHECK only allows reviews on completed sales.
 
@@ -87,7 +89,8 @@ Indexes: GIN full-text index `listings_search_idx` on the generated tsvector (ti
 | Alerts: "size M denim jacket under ₹X anywhere"      | `POST /api/me/alerts` — fired when matching pieces go live |
 | Standardized listing template                        | zod schemas + DB CHECK constraint |
 | Structured reservation that routes to Instagram / WhatsApp | `POST /api/listings/:id/reservations` returns contact links |
-| Instagram ingestion (captions parsed into drafts, images downloaded) | `POST /api/stores/me/instagram`, `…/sync` |
+| Instagram Login (OAuth), 60-day token auto-renewal, paginated import, every carousel photo, scheduled auto-import, Meta deauthorize and data-deletion callbacks | `/api/stores/me/instagram/*`, `/api/instagram/*` |
+| Email verification and password reset (single-use hashed links, every session ended on reset) | `/api/auth/verify-email`, `/api/auth/password/forgot`, `/api/auth/password/reset` |
 | CSV bulk upload fallback                             | `POST /api/listings/import` |
 | Seller analytics: views, saves, most-wanted sizes & categories, follower growth | `GET /api/stores/me/insights` |
 | Tailor directory + "Need this altered?" after a hold | `GET /api/providers`, `suggestedProviders` on reservations |
@@ -108,11 +111,15 @@ All bodies are JSON. Errors look like `{ "error": { "code", "message", "details?
 
 **Sessions** 👤 — `GET /api/auth/sessions` (one per signed-in device, `current` marks this one) · `DELETE /api/auth/sessions/:id` · `POST /api/auth/logout-all {keepCurrent?}` · `POST /api/auth/password {currentPassword, newPassword}` (ends every other session)
 
+**Email links**: `POST /api/auth/verify-email {token}` (public) · `POST /api/auth/verify-email/resend` (signed in) · `POST /api/auth/password/forgot {email}` (public, always 202) · `POST /api/auth/password/reset {token, newPassword}` (public, ends every session)
+
 **Discovery** 🔓 — `GET /api/listings?q&city&size&category&condition&minPrice&maxPrice&store&limit&offset` · `GET /api/listings/facets` · `GET /api/listings/:id` · `GET /api/stores?city&kind&verified&q` · `GET /api/stores/:slugOrName` · `GET /api/stores/:key/listings` · `GET /api/stores/:key/reviews` · `GET /api/drops?city&store&following&upcoming` · `GET /api/drops/:id` · `GET /api/providers?city&type` · `GET /api/providers/:id` · `GET /api/impact` · `GET /api/push/public-key` · `GET /api/health`
 
 **Shopper** 👤 — `PUT|DELETE /api/stores/:key/follow` · `GET /api/me/follows` · `GET /api/me/saved` · `PUT|DELETE /api/me/saved/:listingId` · `GET|POST /api/me/alerts` · `DELETE /api/me/alerts/:id` · `POST /api/listings/:id/reservations` · `GET /api/me/reservations` · `POST /api/reservations/:id/cancel` · `POST /api/reservations/:id/review` · `POST|DELETE /api/push/subscriptions`
 
-**Store** 🏪 — `GET|PATCH /api/stores/me` · `GET /api/stores/me/insights` · `GET /api/stores/me/listings?status` · `POST /api/listings` (JSON or multipart with `image`) · `PATCH|DELETE /api/listings/:id` · `POST /api/listings/import` · `POST /api/drops` · `DELETE /api/drops/:id` · `GET /api/stores/me/drops` · `GET /api/stores/me/reservations` · `POST /api/reservations/:id/complete` · `POST|DELETE /api/stores/me/instagram` · `POST /api/stores/me/instagram/sync`
+**Store** 🏪 — `GET|PATCH /api/stores/me` · `GET /api/stores/me/insights` · `GET /api/stores/me/listings?status` · `POST /api/listings` (JSON or multipart with `image`) · `PATCH|DELETE /api/listings/:id` · `POST /api/listings/import` · `POST /api/drops` · `DELETE /api/drops/:id` · `GET /api/stores/me/drops` · `GET /api/stores/me/reservations` · `POST /api/reservations/:id/complete` · `GET|PATCH|DELETE /api/stores/me/instagram` (status, `{autoSync}`, disconnect) · `POST /api/stores/me/instagram/authorize` (Instagram Login URL) · `POST /api/stores/me/instagram/sync` · `POST /api/stores/me/instagram` (developer token fallback)
+
+**Instagram callbacks** (called by Instagram): `GET /api/instagram/callback` · `POST /api/instagram/deauthorize` · `POST /api/instagram/data-deletion` · `GET /api/instagram/data-deletion?code`
 
 **Provider** ✂️ — `GET|PUT /api/providers/me`
 
@@ -137,7 +144,7 @@ Missing fields stay blank in the draft; the seller completes them before publish
 ## Testing
 
 ```sh
-npm test                 # all Jest suites (unit + integration), 134 tests
+npm test                 # all Jest suites (unit + integration), 159 tests
 npm run test:unit        # pure logic, no database
 npm run test:integration # Supertest against a real PostgreSQL
 npm run coverage         # ≈91% statements
@@ -145,8 +152,8 @@ npm run test:postman     # Postman collection via Newman (needs `npm run db:seed
 ```
 
 - **Unit (Jest)** — caption parser, token encryption, JWT verification, RBAC middleware, image sniffing, validation schemas, slug / impact / message helpers.
-- **Integration (Supertest)** — a throwaway embedded PostgreSQL starts automatically on port 54329 (or set `TEST_DATABASE_URL`). Covers registration, login, refresh rotation and reuse detection, RBAC, listing CRUD and ownership, uploads, full-text search and filters, CSV import, exclusive holds (5 concurrent buyers → exactly 1 wins), sale completion and reviews, drop scheduling and publication, push → email fallback, saved-search alerts, wishlist, analytics, impact, providers, push subscriptions, and Instagram sync against a fake Graph API.
-- **Interface (Postman)** — `postman/thryft.postman_collection.json`, 83 requests with 99 assertions, run in order. Import into Postman, or regenerate with `npm run postman`. The auth rate limit (20 per 15 min) means back-to-back runs need an API restart.
+- **Integration (Supertest)** — a throwaway embedded PostgreSQL starts automatically on port 54329 (or set `TEST_DATABASE_URL`). Covers registration, login, refresh rotation and reuse detection, RBAC, listing CRUD and ownership, uploads, full-text search and filters, CSV import, exclusive holds (5 concurrent buyers → exactly 1 wins), sale completion and reviews, drop scheduling and publication, push → email fallback, saved-search alerts, wishlist, analytics, impact, providers, push subscriptions, Instagram Login, token renewal, paginated and carousel import, scheduled import and the Meta callbacks against a fake Instagram, and email verification and password reset.
+- **Interface (Postman)** — `postman/thryft.postman_collection.json`, 98 requests with 119 assertions, run in order on freshly seeded data. Import into Postman, or regenerate with `npm run postman`. The auth rate limit (20 per 15 min) means back-to-back runs need an API restart.
 
 ## Security notes
 

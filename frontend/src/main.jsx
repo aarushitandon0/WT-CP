@@ -5,7 +5,7 @@ import { Inventory, Planner, Storefront, Studio } from "./Studio";
 import { Admin, Settings } from "./Settings";
 import { Community } from "./Community";
 import { Donate } from "./Donate";
-import { Account } from "./Account";
+import { Account, ForgotPassword, ResetPassword, VerifyEmail } from "./Account";
 import { Closet } from "./Closet";
 import { Link, go, homeFor, workspace } from "./ui";
 import {
@@ -158,6 +158,29 @@ function App() {
         <Account key={page} onLogin={setProfile} signin={page === "signin"} />
       );
       break;
+    case "forgot-password":
+      view = <ForgotPassword />;
+      break;
+    case "reset-password":
+      view = (
+        <ResetPassword
+          key={query}
+          token={new URLSearchParams(query).get("token") || ""}
+          profile={profile}
+          onProfile={setProfile}
+        />
+      );
+      break;
+    case "verify-email":
+      view = (
+        <VerifyEmail
+          key={query}
+          token={new URLSearchParams(query).get("token") || ""}
+          profile={profile}
+          onProfile={setProfile}
+        />
+      );
+      break;
     case "inventory":
       view = <Inventory key={profile?.email} {...shared} />;
       break;
@@ -278,6 +301,12 @@ function App() {
           )}
         </div>
       </header>
+      {profile && !profile.emailVerified && page !== "verify-email" && (
+        <p className="verifyNotice">
+          Please confirm your email address using the link we sent to{" "}
+          {profile.email}. <Link to="settings">Send a new link</Link>
+        </p>
+      )}
       <div id="content" tabIndex="-1">
         {ready && view}
       </div>

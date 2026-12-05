@@ -11,6 +11,8 @@ function required(name, devFallback) {
   return devFallback;
 }
 
+const appUrl = (env.APP_URL || "http://localhost:5173").replace(/\/+$/, "");
+
 const config = {
   env: env.NODE_ENV || "development",
   isProd,
@@ -63,9 +65,30 @@ const config = {
     pass: env.SMTP_PASS || "",
     from: env.MAIL_FROM || "Thryft <drops@thryft.example>",
   },
-  appUrl: env.APP_URL || "http://localhost:5173",
+  appUrl,
+  // Lifetimes of the single-use links sent by email.
+  emailTokens: {
+    verifyHours: Number(env.VERIFY_EMAIL_TTL_HOURS || 48),
+    resetMinutes: Number(env.RESET_PASSWORD_TTL_MINUTES || 30),
+  },
   instagram: {
     graphUrl: env.INSTAGRAM_GRAPH_URL || "https://graph.instagram.com/v21.0",
+    // Instagram API with Instagram Login. Without an app id and secret the
+    // OAuth button is hidden and only a pasted developer token can be used.
+    appId: env.INSTAGRAM_APP_ID || "",
+    appSecret: env.INSTAGRAM_APP_SECRET || "",
+    // Must match a redirect URI registered for the app. The Vite dev server
+    // proxies /api, so the default works locally.
+    redirectUri: env.INSTAGRAM_REDIRECT_URI || appUrl + "/api/instagram/callback",
+    authorizeUrl: env.INSTAGRAM_AUTHORIZE_URL || "https://www.instagram.com/oauth/authorize",
+    tokenUrl: env.INSTAGRAM_TOKEN_URL || "https://api.instagram.com/oauth/access_token",
+    scope: "instagram_business_basic",
+    // Scheduled import for stores that turn it on, and how often the
+    // token refresh and import job runs.
+    syncHours: Number(env.INSTAGRAM_SYNC_HOURS || 6),
+    maintenanceMs: Number(env.INSTAGRAM_MAINTENANCE_MS || 60 * 60 * 1000),
+    // Pages of 25 posts read per import (the first import goes furthest back).
+    maxPages: Number(env.INSTAGRAM_MAX_PAGES || 8),
   },
   cities: ["Pune", "Mumbai"],
 };

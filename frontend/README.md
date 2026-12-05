@@ -31,12 +31,14 @@ npm run preview
 | Inventory       | #/inventory  | Upload a product image, import a CSV, edit and save a draft  |
 | Drop planner    | #/planner    | Select pieces, set a future IST time, complete a hold        |
 | Provider studio | #/studio     | Edit the business profile and check its live preview         |
-| Store settings  | #/storefront | Storefront details, donation opt-in and donation inbox       |
+| Store settings  | #/storefront | Storefront details, Instagram connection, donation inbox     |
 | Tailors         | #/tailors    | Alteration and upcycling studios by city                     |
 | Community       | #/community  | Post a find with a photo, tag a piece, like and comment      |
 | Donate          | #/donate     | Offer clothes to a participating store; track your offers    |
 | My closet       | #/closet     | Holds, saved pieces, followed stores, alerts, reviews        |
-| Settings        | #/settings   | Signed-in devices, sign out everywhere, change password      |
+| Settings        | #/settings   | Email status, signed-in devices, sign out everywhere, password |
+| Password reset  | #/forgot-password | Request a reset link, then open #/reset-password?token= |
+| Verify email    | #/verify-email?token= | Opened from the link emailed at sign-up             |
 | Admin           | #/admin      | Verified badge and account roles (admin@thryft.example)      |
 
 Footer links expose workspace previews for a project walkthrough. A newly created store starts with an empty catalogue. Save a listing before scheduling its first drop. The default preview store is Sunday Archive. Sample listings are already visible so the buyer experience can be explored immediately.
@@ -53,7 +55,7 @@ Accounts, listings, image uploads, CSV import, followed stores, drops, holds, st
 
 - `src/main.jsx` handles routing, navigation and shared demo state.
 - `src/Shop.jsx` contains shopper screens, catalogue filters, drops and reservations.
-- `src/Account.jsx` implements registration and sign-in.
+- `src/Account.jsx` implements registration, sign-in, forgot/reset password and email verification.
 - `src/Settings.jsx` contains account settings (sessions, password) and the admin desk.
 - `src/Closet.jsx` is the shopper workspace.
 - `src/Community.jsx` is the community feed; `src/Donate.jsx` holds the donation page and the store's donation inbox.

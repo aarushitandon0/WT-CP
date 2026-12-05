@@ -3,6 +3,7 @@ const storesSvc = require("../services/storeService");
 const listingsSvc = require("../services/listingService");
 const dropsSvc = require("../services/dropService");
 const instagram = require("../services/instagramService");
+const { setStateCookie } = require("./instagram");
 const donationsSvc = require("../services/donationService");
 const { validate } = require("../middleware/validate");
 const { authenticate, requireRole } = require("../middleware/auth");
@@ -43,6 +44,23 @@ router.get("/me/donations", ...seller, validate({ query: s.donationList }), asyn
   res.json(await donationsSvc.inbox(req.user, req.valid.query.status));
 });
 
+// Instagram connection: status, OAuth start, settings, import, disconnect.
+router.get("/me/instagram", ...seller, async (req, res) => {
+  res.json(await instagram.status(req.user));
+});
+
+router.post("/me/instagram/authorize", ...seller, async (req, res) => {
+  const { url, state, expiresInMs } = await instagram.authorizeUrl(req.user);
+  setStateCookie(res, state, expiresInMs);
+  res.set("Cache-Control", "no-store");
+  res.json({ url });
+});
+
+router.patch("/me/instagram", ...seller, validate({ body: s.instagramSettings }), async (req, res) => {
+  res.json(await instagram.setAutoSync(req.user, req.valid.body));
+});
+
+// Developer fallback: connect with a pasted access token.
 router.post("/me/instagram", ...seller, validate({ body: s.instagramConnect }), async (req, res) => {
   res.json(await instagram.connect(req.user, req.valid.body));
 });

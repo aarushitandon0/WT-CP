@@ -454,8 +454,34 @@ footer {
   grid-template-columns: 1fr 1fr;
   margin-top: 1.2em;
 }
-.detail > img {
+.detail > img,
+.detail .photos > img {
   width: 100%;
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em;
+  margin-top: 0.5em;
+}
+.thumbs button {
+  width: 4.5em;
+  height: 4.5em;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: none;
+  opacity: 0.7;
+}
+.thumbs button[aria-pressed="true"] {
+  opacity: 1;
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.thumbs img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .detail h2 {
   margin: 0.5em 0;
@@ -1159,4 +1185,23 @@ header nav a:not(.workspaceTab) + .workspaceTab {
 }
 .donationInbox {
   margin-top: 2em;
+}
+
+/* Reminder shown until the account's email address is verified. */
+.verifyNotice {
+  margin: 0;
+  padding: 0.6em 1.2em;
+  border-bottom: 1px solid var(--line);
+  background: #f3d2c6;
+  font-size: 0.9em;
+  text-align: center;
+}
+
+/* Instagram connection panel in Store settings. */
+.instagramConnection {
+  margin-top: 1.5em;
+}
+.instagramConnection small {
+  display: block;
+  margin-top: 0.5em;
 }

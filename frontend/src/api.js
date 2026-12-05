@@ -201,6 +201,7 @@ export function toProfile(user) {
     role: LABELS[user.role] || user.role,
     handle: user.store?.name || user.handle,
     city: user.store?.city || user.city,
+    emailVerified: Boolean(user.emailVerified),
   };
 }
 async function me() {
@@ -261,7 +262,8 @@ export function media(url) {
     ? url
     : BASE + url;
 }
-export const listing = (l) => l && { ...l, image: media(l.image) };
+export const listing = (l) =>
+  l && { ...l, image: media(l.image), gallery: (l.gallery || []).map(media) };
 export const drop = (d) =>
   d && { ...d, listings: (d.listings || []).map(listing) };
 

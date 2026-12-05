@@ -1,4 +1,4 @@
--- Thryft schema: ten relations. Safe to run repeatedly.
+-- Thryft schema: fifteen relations. Safe to run repeatedly.
 
 -- 1. USER: every account. Role drives access control.
 CREATE TABLE IF NOT EXISTS users (
@@ -239,3 +239,38 @@ CREATE TABLE IF NOT EXISTS donations (
 );
 CREATE INDEX IF NOT EXISTS donations_donor_idx ON donations (donor_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS donations_store_idx ON donations (store_id, created_at DESC);
+
+-- ── Email verification and password reset ───────────────────────────────────
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+
+-- 15. EMAIL_TOKEN: a single-use link sent by email, to verify an address or to
+-- reset a forgotten password. Only a SHA-256 hash of the token is stored.
+CREATE TABLE IF NOT EXISTS email_tokens (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  purpose    text NOT NULL CHECK (purpose IN ('verify_email', 'reset_password')),
+  token_hash text NOT NULL UNIQUE,
+  expires_at timestamptz NOT NULL,
+  used_at    timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS email_tokens_user_idx ON email_tokens (user_id, purpose);
+
+-- ── Instagram connection ────────────────────────────────────────────────────
+-- Connected through Instagram Login (OAuth). The long-lived token is refreshed
+-- before it expires, and stores may opt in to a scheduled import.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_account_ids text[] NOT NULL DEFAULT '{}';
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_token_expires_at timestamptz;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_token_refreshed_at timestamptz;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_auto_sync boolean NOT NULL DEFAULT false;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_error text;
+-- SHA-256 of the pending OAuth state, so a callback is accepted once.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_oauth_state text;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_oauth_expires_at timestamptz;
+-- Posts whose imported draft the seller deleted; they are not imported again.
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS instagram_dismissed_media text[] NOT NULL DEFAULT '{}';
+CREATE INDEX IF NOT EXISTS stores_instagram_accounts_idx ON stores USING GIN (instagram_account_ids);
+
+-- Extra photos of a listing (e.g. the other slides of an Instagram carousel).
+ALTER TABLE listings ADD COLUMN IF NOT EXISTS gallery text[] NOT NULL DEFAULT '{}';

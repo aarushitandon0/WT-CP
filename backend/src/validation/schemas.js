@@ -38,6 +38,15 @@ const passwordChange = z.object({
 
 const logoutAll = z.object({ keepCurrent: z.boolean().optional().default(false) });
 
+// Tokens from emailed links: 32 random bytes, base64url.
+const linkToken = z.string().trim().regex(/^[A-Za-z0-9_-]{20,200}$/, "This link is not valid.");
+const emailToken = z.object({ token: linkToken });
+const passwordForgot = z.object({ email });
+const passwordReset = z.object({
+  token: linkToken,
+  newPassword: z.string().min(8, "Use at least 8 characters.").max(128),
+});
+
 const listingFields = {
   title: text(120),
   description: opt(z.string().trim().max(1000)),
@@ -125,6 +134,8 @@ const storeUpdate = z
     acceptsDonations: opt(z.boolean()),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field to update.");
+
+const instagramSettings = z.object({ autoSync: z.boolean() });
 
 const instagramConnect = z.object({
   accessToken: z.string().trim().min(10).max(1000),
@@ -244,9 +255,9 @@ const adminUsers = z.object({ role: opt(z.enum(ROLES)), ...page });
 const adminRole = z.object({ role: z.enum(ROLES) });
 
 module.exports = {
-  register, login, refresh, passwordChange, logoutAll,
+  register, login, refresh, passwordChange, logoutAll, emailToken, passwordForgot, passwordReset,
   listingCreate, listingUpdate, listingRowSchema: listingRow, listingImport, listingSearch,
-  storeList, storeUpdate, instagramConnect,
+  storeList, storeUpdate, instagramConnect, instagramSettings,
   dropCreate, dropList,
   pushSubscription, pushUnsubscribe,
   providerProfile, providerList,

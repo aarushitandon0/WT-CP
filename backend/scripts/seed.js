@@ -33,7 +33,9 @@ function postImage(name) {
 async function user(db, email, role, name, city) {
   const hash = await bcrypt.hash(PASSWORD, 10);
   const { rows } = await db.query(
-    `INSERT INTO users (email, password_hash, role, display_name, city) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    // Demo accounts start with a verified email address.
+    `INSERT INTO users (email, password_hash, role, display_name, city, email_verified_at)
+     VALUES ($1, $2, $3, $4, $5, now()) RETURNING id`,
     [email, hash, role, name, city],
   );
   return rows[0].id;
@@ -77,7 +79,7 @@ async function main() {
   await withTransaction(async (db) => {
     await db.query(`TRUNCATE users, refresh_tokens, stores, listings, drops, drop_items, follows,
                     reservations, push_subscriptions, service_providers, posts, post_likes,
-                    post_comments, donations CASCADE`);
+                    post_comments, donations, email_tokens CASCADE`);
 
     await user(db, "admin@thryft.example", "admin", "Thryft Admin", "Mumbai");
     const shopper = await user(db, "shopper@thryft.example", "shopper", "Riya", "Pune");

@@ -47,7 +47,7 @@ The application is organised as a client, a server and a relational database.
 | Server | Node.js with Express 5, exposing a JSON REST API (`backend/`) |
 | Database | PostgreSQL (embedded for local development; Docker or any hosted instance otherwise) |
 | Authentication | bcrypt password hashing, JSON Web Token access tokens, rotating refresh tokens in an httpOnly cookie, server-side sessions |
-| Integrations | Web Push (VAPID), email via SMTP (nodemailer), Instagram Graph API, CSV import |
+| Integrations | Web Push (VAPID), email via SMTP (nodemailer), Instagram API with Instagram Login (OAuth 2.0), CSV import |
 
 The platform recognises four roles, each with distinct permissions:
 
@@ -82,7 +82,8 @@ The platform recognises four roles, each with distinct permissions:
   - category, material and measurements;
   - a photograph (JPEG, PNG or WebP, at most 2 MB).
 - **Draft and publication workflow.** Listings may be saved as drafts, published, edited or deleted.
-- **Bulk import.** Listings can be imported from a CSV file (template provided at `frontend/public/listings-template.csv`) or synchronised from Instagram, where post captions are parsed into drafts.
+- **Bulk import.** Listings can be imported from a CSV file (template provided at `frontend/public/listings-template.csv`) or from Instagram, where post captions are parsed into drafts.
+- **Instagram connection.** A store connects its Business or Creator account through Instagram Login (OAuth 2.0). Every photograph of a carousel post is retained, the access token is renewed automatically before it expires, and the store may opt in to an automatic import every six hours. Details are given in Section 11.8.
 - **Drop planner.** Selected garments can be scheduled for release at a specified time in Indian Standard Time, published immediately, or withdrawn before release.
 - **Reservation management.** Holds on the store's garments are listed and can be marked as completed sales.
 - **Analytics.** The store dashboard reports:
@@ -104,6 +105,8 @@ The platform recognises four roles, each with distinct permissions:
 ### 2.5 Account Functions (All Roles)
 
 - **Session management.** Users can view each signed-in device, terminate any session, sign out of all other devices or of all devices, and change their password.
+- **Email verification.** Registration sends a single-use link that confirms the address. Until it is used, a reminder is displayed, and a new link can be requested from the account settings.
+- **Password reset.** A user who has forgotten the password requests a link from the sign-in page. Choosing a new password through that link terminates every session of the account.
 
 ### 2.6 Community Feed
 
@@ -190,7 +193,7 @@ thryft-frontend/
 |   |   |-- constants.js      Shared vocabulary (roles, sizes, conditions)
 |   |   |-- db/               pool.js (connections, transactions), schema.sql
 |   |   |-- routes/           auth, listings, stores, drops, me, push, providers, admin,
-|   |   |                     posts, donations
+|   |   |                     posts, donations, instagram (OAuth and Meta callbacks)
 |   |   |-- middleware/       auth, validate, rateLimit, upload, error
 |   |   |-- services/         auth, token, listing, store, drop, reservation, watch,
 |   |   |                     notification, instagram, provider, impact, post, donation
@@ -200,7 +203,7 @@ thryft-frontend/
 |   |   `-- validation/       zod schemas for every request
 |   |-- scripts/              local-db, migrate, seed, vapid, build-postman
 |   |-- tests/                Jest unit tests and Supertest integration tests
-|   |-- postman/              Postman collection (83 requests)
+|   |-- postman/              Postman collection (98 requests)
 |   |-- uploads/              Uploaded listing images
 |   |-- docker-compose.yml    Optional PostgreSQL container
 |   `-- .env.example          Documented configuration template
@@ -211,7 +214,7 @@ thryft-frontend/
     |   |-- Shop.jsx          Home, browse, stores, drops, item page, tailors
     |   |-- Closet.jsx        Shopper workspace
     |   |-- Studio.jsx        Inventory, drop planner, store settings, provider studio
-    |   |-- Account.jsx       Registration and sign-in
+    |   |-- Account.jsx       Registration, sign-in, email verification, password reset
     |   |-- Settings.jsx      Account settings (sessions, password) and administration
     |   |-- Community.jsx     Community feed: posts, likes, comments
     |   |-- Donate.jsx        Donation offers and the store's donation inbox
@@ -318,19 +321,21 @@ The client uses hash-based routing (`#/...`), which allows direct links to funct
 | Browse | `#/browse?q=denim` | All visitors | Search with filters; the current query can be saved as an alert |
 | Stores | `#/stores` | All visitors | Directory with all, thrift and upcycler views and a city filter |
 | Storefront | `#/store/Sunday%20Archive` | All visitors | Store details, garments, follow control, reviews |
-| Item | `#/item/<id>` | All visitors | Details, save, reserve, seller contact, nearby tailors |
+| Item | `#/item/<id>` | All visitors | Details, photographs (with thumbnails when there are several), save, reserve, seller contact, nearby tailors |
 | Drops | `#/drops` | All visitors | Upcoming drops, followed stores, city filter |
 | Tailors | `#/tailors` | All visitors | Alteration and upcycling studios |
 | Community | `#/community` | All visitors (posting requires an account) | Feed of posts; composer, likes and comments |
 | Donate | `#/donate` | All visitors (offering requires an account) | Stores accepting donations; offer form; the user's donations |
 | Sign in and registration | `#/signin`, `#/account` | Visitors | Creation of shopper, store or provider accounts |
+| Password recovery | `#/forgot-password`, `#/reset-password?token=` | Visitors | Request of a reset link; choice of a new password from the emailed link |
+| Email verification | `#/verify-email?token=` | Account holders | Confirmation of the address from the emailed link |
 | Closet | `#/closet` | Shoppers | Reservations, saved garments, followed stores, alerts, reviews |
 | Inventory | `#/inventory` | Stores | Creation, editing and deletion of listings; CSV and Instagram import |
 | Drop planner | `#/planner` | Stores | Scheduling and immediate publication of drops; holds; analytics |
-| Store settings | `#/storefront` | Stores | Public storefront details, donation opt-in and the donation inbox |
+| Store settings | `#/storefront` | Stores | Public storefront details, Instagram connection and automatic import, donation opt-in and the donation inbox |
 | Studio profile | `#/studio` | Service providers | Studio details with preview |
 | Administration | `#/admin` | Administrators | Verification badges and roles |
-| Settings | `#/settings` | All account holders | Sessions and devices, global sign-out, password change |
+| Settings | `#/settings` | All account holders | Email verification status, sessions and devices, global sign-out, password change |
 
 After sign-in, each role is directed to its own workspace, and the corresponding navigation tabs appear in the header. Workspace pages visited without an appropriate account display a preview together with a sign-in prompt.
 
@@ -434,6 +439,23 @@ The browser communicates only with the client's own origin. During development a
 
 Clients that do not retain cookies, such as Postman, may use the `refreshToken` value returned in the response body. They submit it as `{ "refreshToken": "..." }` to `/api/auth/refresh` or `/api/auth/logout`. Such clients do not send an `Origin` header, so the origin check does not apply to them.
 
+### 8.7 Email Verification and Password Reset
+
+Both functions rely on single-use links sent by email. Each link has the following properties:
+
+1. **Unguessable.** The token consists of 32 random bytes. The `email_tokens` relation stores only its SHA-256 digest, so a copy of the database does not reveal usable links.
+2. **Kept out of server logs.** The token is placed in the URL fragment (`#/verify-email?token=...`, `#/reset-password?token=...`). Browsers do not transmit the fragment in requests or in the `Referer` header; the client submits it to the API in a request body.
+3. **Single use and time-limited.** Verification links expire after 48 hours and reset links after 30 minutes (configurable). Issuing a new link retires every earlier unused link with the same purpose, and a verification link cannot be used as a reset link.
+4. **Throttled.** A new link for the same purpose is sent at most once per minute, in addition to the rate limit on authentication endpoints.
+
+The password reset procedure additionally guarantees:
+
+- **No account enumeration.** `/auth/password/forgot` returns the same response, `202 {"sent": true}`, whether or not the address belongs to an account, and the email is dispatched in the background so that response timing does not differ materially.
+- **Revocation of every session.** A successful reset terminates all sessions of the account, including the device on which the reset was performed, so that anyone who knew the previous password is signed out.
+- **Proof of ownership.** Because the link was delivered to the address, a completed reset also marks the address as verified.
+
+Verification is informational in the current version: unverified accounts retain full access, and a reminder is displayed until the address is confirmed. Demonstration accounts are seeded as verified.
+
 ---
 
 ## 9. Configuration
@@ -459,6 +481,12 @@ Server configuration is read from environment variables in `backend/src/config.j
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Not set | Web Push credentials, generated with `npm run vapid` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Not set | Email delivery; without `SMTP_HOST`, messages are written to the server log |
 | `INSTAGRAM_GRAPH_URL` | `https://graph.instagram.com/v21.0` | Instagram API base URL |
+| `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | Not set | Credentials of the Meta application; without them, Instagram Login is unavailable and only a pasted developer token can be used |
+| `INSTAGRAM_REDIRECT_URI` | `APP_URL` followed by `/api/instagram/callback` | OAuth redirect URI; must be registered in the Meta application |
+| `INSTAGRAM_SYNC_HOURS` | `6` | Interval of the automatic import for stores that enable it |
+| `INSTAGRAM_MAINTENANCE_MS` | `3600000` | How often token renewal and automatic imports are evaluated |
+| `INSTAGRAM_MAX_PAGES` | `8` | Pages of 25 posts read per import |
+| `VERIFY_EMAIL_TTL_HOURS`, `RESET_PASSWORD_TTL_MINUTES` | `48`, `30` | Lifetimes of emailed links |
 | `HOLD_MINUTES` | `15` | Reservation duration |
 | `SCHEDULER_INTERVAL_MS` | `30000` | Scheduler interval |
 | `RATE_LIMIT_MAX`, `AUTH_RATE_LIMIT_MAX` | `300`, `20` | Requests per 15 minutes per IP address (entire API; authentication endpoints) |
@@ -482,7 +510,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # TOK
 
 ## 10. Data Model
 
-The schema, defined in `backend/src/db/schema.sql`, comprises fourteen relations.
+The schema, defined in `backend/src/db/schema.sql`, comprises fifteen relations.
 
 | No. | Relation | Description |
 | --- | -------- | ----------- |
@@ -500,8 +528,14 @@ The schema, defined in `backend/src/db/schema.sql`, comprises fourteen relations
 | 12 | `post_likes` | One row per user per liked post (composite primary key) |
 | 13 | `post_comments` | Comments on posts |
 | 14 | `donations` | Donation offers: donor, receiving store, description, number of pieces, method, pickup address, preferred date, status, store note, time of receipt |
+| 15 | `email_tokens` | Single-use emailed links: SHA-256 digest of the token, purpose (`verify_email` or `reset_password`), expiry and time of use |
 
-In addition, `stores.accepts_donations` records whether a store participates in the donation programme.
+The following attributes complement these relations:
+
+- `users.email_verified_at` records when the address was confirmed.
+- `stores.accepts_donations` records whether a store participates in the donation programme.
+- The Instagram attributes of `stores` record the encrypted token, its expiry and last renewal, the Instagram account identifiers (used to match deauthorisation and deletion requests), the automatic-import setting, a message when Instagram rejects the token, the digest and expiry of a pending OAuth state, and the posts whose imported drafts the seller deleted.
+- `listings.gallery` holds the additional photographs of a listing, such as the remaining slides of an Instagram carousel.
 
 ### 10.1 Integrity Constraints
 
@@ -555,6 +589,10 @@ Access levels are abbreviated as follows. Administrators satisfy every role requ
 | DELETE | `/auth/sessions/:id` | U | Terminates one session (clears the cookie if it is the current session) |
 | POST | `/auth/logout-all` | U | `{keepCurrent?: boolean}`; terminates all sessions, or all except the current one |
 | POST | `/auth/password` | U | `{currentPassword, newPassword}`; terminates all other sessions |
+| POST | `/auth/verify-email` | P | `{token}` from the emailed link; marks the address as verified |
+| POST | `/auth/verify-email/resend` | U | Sends a new verification link (202); 409 if already verified, 429 within one minute of the previous link |
+| POST | `/auth/password/forgot` | P | `{email}`; always 202, sending a reset link only if the account exists |
+| POST | `/auth/password/reset` | P | `{token, newPassword}`; sets the password and terminates every session (204) |
 
 ### 11.2 Discovery
 
@@ -593,7 +631,8 @@ Access levels are abbreviated as follows. Administrators satisfy every role requ
 | POST | `/listings/import` with `{rows: [...]}` | S |
 | POST; DELETE | `/drops` (with `scheduledAt` or `publishNow: true`); `/drops/:id` | S |
 | POST | `/reservations/:id/complete` | S |
-| POST, DELETE; POST | `/stores/me/instagram`; `/stores/me/instagram/sync` | S |
+| GET, PATCH, DELETE | `/stores/me/instagram` (status; `{autoSync}`; disconnect) | S |
+| POST | `/stores/me/instagram/authorize`, `/stores/me/instagram/sync`, `/stores/me/instagram` (developer token) | S |
 
 ### 11.5 Service Provider and Administrative Operations
 
@@ -630,9 +669,32 @@ Access levels are abbreviated as follows. Administrators satisfy every role requ
 
 Status transitions are performed inside a transaction with a row lock, so that concurrent actions on the same offer cannot both succeed. Users other than the donor and the receiving store receive a 404 response, which does not reveal that the offer exists.
 
-### 11.8 Instagram Caption Format
+### 11.8 Instagram Integration
 
-During synchronisation, each new image post becomes a draft listing. Captions of the following form are parsed into structured fields:
+The integration uses the Instagram API with Instagram Login and the `instagram_business_basic` permission.
+
+**Connection (OAuth 2.0).**
+
+1. `POST /stores/me/instagram/authorize` returns the Instagram consent URL. It creates a random `state`, stores its digest against the store with a ten-minute expiry, and places the same value in an httpOnly cookie (`thryft_igs`, path `/api/instagram`, `SameSite=Lax`).
+2. After the seller approves access, Instagram redirects the browser to `GET /instagram/callback?code&state`. The callback is accepted only if the `state` matches both the cookie and an unexpired pending state; the pending state is consumed on first use. This binds the response to the browser that started the flow and prevents replay.
+3. The code is exchanged for a short-lived token, which is exchanged for a 60-day token. The token is encrypted with AES-256-GCM before storage.
+4. The browser is redirected to `#/storefront`, which reports success or the reason for failure.
+
+**Token renewal.** Tokens are renewed when they are at least one day old and within ten days of expiry. A token that Instagram rejects is retained but flagged, and the seller is asked to reconnect; transient network failures are retried on the next run.
+
+**Import.** Posts are read newest first, 25 per page, following Instagram's pagination cursors. The first import reads up to eight pages; later imports stop at the first page that reaches posts imported earlier. Photograph and carousel posts become drafts; videos and reels are skipped. All slides of a carousel are retained, up to eight photographs, and a video slide contributes its cover frame. A post whose imported draft the seller deleted is not imported again. Stores may enable an automatic import every six hours.
+
+**Meta platform callbacks.** These callbacks are verified with an HMAC-SHA256 signature computed with the application secret:
+
+| Method | Path | Purpose |
+| ------ | ---- | ------- |
+| POST | `/instagram/deauthorize` | The person removed the application on Instagram; the token is discarded |
+| POST | `/instagram/data-deletion` | Deletes the token and account identifiers, the unpublished imported drafts with their photographs, and the Instagram media identifiers of published listings; returns a status URL and a confirmation code |
+| GET | `/instagram/data-deletion?code` | Reports `completed` for a valid confirmation code |
+
+Instagram does not offer a webhook for newly published media under this API, so new posts are discovered by the scheduled import rather than by webhook.
+
+**Caption format.** Captions of the following form are parsed into structured fields:
 
 ```
 Vintage Cropped Denim Jacket
@@ -640,7 +702,7 @@ Size: M | Price: ₹2,950 | Condition: Gently used
 Material: Denim, Category: Jackets, Measurements: Chest 40 in
 ```
 
-Fields that cannot be parsed remain empty in the draft and must be completed by the seller before publication. Because the Instagram API requires a Business or Creator account and an access token, CSV import is provided as an alternative.
+Fields that cannot be parsed remain empty in the draft and must be completed by the seller before publication. Because the Instagram API requires a Business or Creator account and a registered Meta application, CSV import is provided as an alternative. On a server without an Instagram application, a seller may instead paste a developer access token generated in the Meta dashboard; such a token is not renewed automatically.
 
 ### 11.9 CSV Import Format
 
@@ -656,7 +718,8 @@ The scheduler (`backend/src/jobs/scheduler.js`) runs within the API process at 3
 2. notifies each drop's followers exactly once, attempting Web Push first and falling back to email for recipients without a working push subscription;
 3. evaluates saved-search alerts against newly published listings;
 4. expires reservations whose hold period has elapsed;
-5. deletes refresh tokens that expired more than one day earlier.
+5. deletes refresh tokens and emailed links that expired more than one day earlier;
+6. at most once per hour, and without delaying the steps above, renews Instagram tokens that are close to expiry and runs the automatic import for stores that enabled it.
 
 To enable push notifications, generate VAPID keys, add them to `.env` and restart the API:
 
@@ -665,7 +728,7 @@ cd backend
 npm run vapid
 ```
 
-When a shopper follows a store, the browser requests notification permission, and the service worker (`public/sw.js`) displays incoming drop notifications. If SMTP is not configured, outgoing emails are written to the server log so that the behaviour can still be observed.
+When a shopper follows a store, the browser requests notification permission, and the service worker (`public/sw.js`) displays incoming drop notifications. If SMTP is not configured, outgoing emails are written to the server log so that the behaviour can still be observed. Outside production, the log also contains the links in each message, so that email verification and password reset can be exercised locally; in production the links are never logged.
 
 ---
 
@@ -675,7 +738,7 @@ When a shopper follows a store, the browser requests notification permission, an
 
 ```sh
 cd backend
-npm test                 # complete Jest suite: 134 unit and integration tests
+npm test                 # complete Jest suite: 159 unit and integration tests
 npm run test:unit        # logic tests without a database
 npm run test:integration # HTTP-level tests (Supertest) against a real PostgreSQL instance
 npm run coverage         # coverage report written to backend/coverage/
@@ -734,9 +797,24 @@ Integration tests start a temporary embedded PostgreSQL server on port 54329, or
 - notifications to store and donor;
 - the donated-pieces figure in the impact report.
 
+**Email verification and password reset:**
+- issuing, storing (as digests), using, reusing, expiring and superseding links;
+- throttling of repeated requests and identical responses for unknown addresses;
+- termination of every session after a reset, and rejection of the previous password;
+- separation of the two purposes, and rejection of cross-origin requests.
+
+**Instagram integration** (against a simulated Instagram):
+- the consent URL, the state cookie and its attributes;
+- the code and token exchanges, encryption of the stored token, and the redirect back to the client;
+- rejection of a state without its cookie, with a different cookie, after use or after expiry;
+- cancelled consent, refused codes, and servers without an Instagram application;
+- paginated import, retention of carousel photographs, incremental imports, and non-reimport of deleted drafts;
+- renewal of tokens close to expiry, flagging of rejected tokens, and the scheduled import;
+- signature verification of the deauthorisation and data deletion callbacks, the deletion itself, and the status code.
+
 ### 13.4 Interface Tests
 
-The Postman collection (`backend/postman/thryft.postman_collection.json`) contains 83 requests with 99 assertions, intended to run in sequence. It may be imported into Postman or regenerated with `npm run postman`. Because authentication endpoints are rate-limited, consecutive runs require the API to be restarted.
+The Postman collection (`backend/postman/thryft.postman_collection.json`) contains 98 requests with 119 assertions, intended to run in sequence against freshly seeded data (`npm run db:seed`). It may be imported into Postman or regenerated with `npm run postman`. Because authentication endpoints are rate-limited, consecutive runs require the API to be restarted.
 
 ---
 
@@ -750,7 +828,9 @@ The Postman collection (`backend/postman/thryft.postman_collection.json`) contai
 | Input validation | Every request body, query string and path parameter is validated with zod |
 | SQL injection | Exclusively parameterised queries; search terms are reduced to letters and digits before conversion to a text-search query |
 | File uploads | Restricted to JPEG, PNG and WebP up to 2 MB; content verified by magic bytes rather than the declared MIME type; random filenames |
-| Secrets at rest | Instagram tokens encrypted with AES-256-GCM and never returned by the API; refresh tokens stored only as digests |
+| Secrets at rest | Instagram tokens encrypted with AES-256-GCM and never returned by the API; refresh tokens, emailed link tokens and OAuth states stored only as digests |
+| Emailed links | Single use, short-lived, carried in the URL fragment, throttled; reset requests do not reveal whether an account exists (Section 8.7) |
+| Instagram OAuth | State bound to the initiating browser by an httpOnly cookie, single use, ten-minute expiry; Meta callbacks verified by HMAC-SHA256 signature (Section 11.8) |
 | Transport | Security headers (helmet), CORS allow-list, HTTPS redirection and `Secure` cookies in production |
 | Abuse prevention | 300 requests per 15 minutes per IP address across the API; 20 for authentication endpoints |
 | Error disclosure | Unexpected errors are reported as a generic server error; stack traces are never returned to clients |
@@ -774,7 +854,8 @@ The following variables should be set in production:
 - `DATABASE_URL`, with `DATABASE_SSL=true` for hosted databases;
 - `CORS_ORIGINS` set to the client's origin;
 - `APP_URL` and `TRUST_PROXY=1`;
-- VAPID keys and SMTP settings.
+- VAPID keys and SMTP settings (SMTP is required for email verification and password reset);
+- `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` and an HTTPS `INSTAGRAM_REDIRECT_URI`. In the Meta application, the same redirect URI is registered, together with `/api/instagram/deauthorize` as the deauthorisation callback and `/api/instagram/data-deletion` as the data deletion request URL.
 
 ### 15.2 Client Hosting
 
@@ -806,21 +887,23 @@ Uploaded images are written to local disk. On platforms with ephemeral file syst
 | Push notifications are not received | Generate VAPID keys with `npm run vapid`, add them to `.env`, restart the API, and grant notification permission in the browser. Push requires `localhost` or HTTPS. |
 | Images are missing after reseeding | The seed script copies images from `frontend/public/art/` into `backend/uploads/`. Confirm that the source directory exists. |
 | A clean state is required | Run `npm run db:seed` while the database is running. |
+| No verification or reset email arrives during development | Without `SMTP_HOST`, messages are not sent. The API log shows each message and, outside production, its link, which can be opened directly. |
+| Instagram reports an invalid redirect URI | The value of `INSTAGRAM_REDIRECT_URI` (by default `APP_URL` followed by `/api/instagram/callback`) must be registered exactly in the Meta application. |
+| "The Instagram sign-in could not be matched to this browser" | The flow was completed in a different browser, or cookies were blocked. Start again from Store settings in the same browser. |
 
 ---
 
 ## 17. Limitations and Future Work
 
-- **Instagram synchronisation** is implemented, and has been tested only against a simulated Graph API. It has the following limitations:
-  - Stores must paste an access token. The OAuth flow ("Connect with Instagram") is not implemented, and would require a Meta application identifier and secret.
-  - Long-lived tokens expire after 60 days and are not refreshed automatically.
-  - Only the 50 most recent posts are imported, because result pages are not followed.
-  - For carousel posts, only the cover image is imported.
-  - Synchronisation runs only on request; there is no scheduled synchronisation and no webhook subscription.
-  - Production use requires each store to hold a Business or Creator account, and the Meta application to pass review for the `instagram_business_basic` permission.
+- **Instagram integration** is complete but has been verified only against a simulated Instagram service, both in the integration tests and in a browser test of the full consent flow. Production use requires the following, which lie outside the code:
+  - a Meta application with the Instagram API with Instagram Login product, whose redirect, deauthorisation and data deletion URLs are registered;
+  - approval of the `instagram_business_basic` permission in Meta's App Review before accounts other than the application's testers can connect;
+  - a Business or Creator account for each store.
+- **Instagram import scope.** The first import reads at most 200 posts (eight pages), videos and reels are not imported, and new posts are discovered by the scheduled import rather than by webhook, since no new-media webhook is offered for this API.
 - **Payments are deliberately outside the system's scope.** Transactions are completed through WhatsApp or Instagram after a reservation.
 - **WhatsApp number and Instagram handle** can be changed through the storefront settings form, but cannot be removed.
 - **Uploaded images are stored on local disk.** Object storage, such as Amazon S3, would be preferable for horizontally scaled deployments.
 - **Community moderation** relies on authors and administrators deleting content. There is no reporting mechanism and no automated content filtering.
 - **Donations** record the number of pieces but not their category, so they are not included in the estimates of textile mass and water.
-- **Unimplemented features.** Email address verification and email-based password reset have not been implemented.
+- **Email verification is not enforced.** Unverified accounts retain full access; the address is confirmed for the user's benefit and for account recovery. Restricting selected actions, such as reservations, to verified accounts would be a small extension.
+- **Email delivery** requires an SMTP service in production. Without one, verification and reset links cannot reach users.

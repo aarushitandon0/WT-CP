@@ -109,7 +109,19 @@ export function Inventory({ profile }) {
   async function instagram() {
     if (needStore("connect Instagram")) return;
     try {
-      if (!mine.data?.instagramConnected) {
+      const ig = await api("/api/stores/me/instagram");
+      // Instagram Login: approve access on instagram.com, then come back to
+      // Store settings. A connection Instagram rejected is renewed the same way.
+      if (ig.oauthAvailable && (!ig.connected || ig.error)) {
+        setStatus("Opening Instagram…");
+        const { url } = await api("/api/stores/me/instagram/authorize", {
+          method: "POST",
+        });
+        location.assign(url);
+        return;
+      }
+      // Servers without an Instagram app accept a pasted developer token.
+      if (!ig.connected) {
         const handle = window.prompt(
           "Instagram handle (Business or Creator account)",
           mine.data?.instagramHandle || "",
@@ -131,8 +143,9 @@ export function Inventory({ profile }) {
       });
       setStatus(
         result.imported +
-          " drafts imported from Instagram" +
-          (result.skipped ? " · " + result.skipped + " skipped" : ""),
+          (result.imported === 1 ? " draft" : " drafts") +
+          " imported from Instagram" +
+          (result.skipped ? " · " + result.skipped + " already imported" : ""),
       );
       drafts.reload();
     } catch (error) {
@@ -201,7 +214,9 @@ export function Inventory({ profile }) {
       <div className="inventory">
         <aside>
           <h2>Import listings</h2>
-          <button onClick={instagram}>◎ Connect Instagram</button>
+          <button onClick={instagram}>
+            ◎ {mine.data?.instagramConnected ? "Import from Instagram" : "Connect Instagram"}
+          </button>
           <label className="file outline">
             ↑ Upload spreadsheet
             <input
@@ -781,15 +796,6 @@ export function Storefront({ profile }) {
       setBusy(false);
     }
   }
-  async function disconnect() {
-    try {
-      await api("/api/stores/me/instagram", { method: "DELETE" });
-      setMsg("Instagram disconnected.");
-      mine.reload();
-    } catch (error) {
-      setMsg(error.message);
-    }
-  }
   return (
     <main className="studio">
       <form onSubmit={submit} key={s.id + s.createdAt}>
@@ -872,15 +878,6 @@ export function Storefront({ profile }) {
         <dl className="panel">
           {[
             ["Verified badge", s.verified ? "✓ Verified" : "Not yet verified"],
-            [
-              "Instagram sync",
-              s.instagramConnected
-                ? "Connected" +
-                  (s.instagramSyncedAt
-                    ? " · last sync " + dateLabel(s.instagramSyncedAt)
-                    : "")
-                : "Not connected",
-            ],
             ["Followers", s.stats?.followers ?? 0],
             ["Live pieces", s.stats?.liveListings ?? 0],
           ].map(([k, v]) => (
@@ -890,16 +887,163 @@ export function Storefront({ profile }) {
             </div>
           ))}
         </dl>
-        {s.instagramConnected && (
-          <button className="outline" onClick={disconnect}>
-            Disconnect Instagram
-          </button>
-        )}{" "}
         <Link className="button" to={"store/" + encodeURIComponent(s.name)}>
           View public storefront ↗
         </Link>
+        <InstagramConnection onChange={mine.reload} />
         <DonationInbox />
       </section>
     </main>
+  );
+}
+
+// What the browser was sent back with after Instagram Login, if anything:
+// #/storefront?instagram=connected&handle=... or ?instagram=error&message=...
+function instagramLanding() {
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (q.get("instagram") === "connected")
+    return (
+      "Instagram connected" +
+      (q.get("handle") ? " as @" + q.get("handle") : "") +
+      ". Import your posts below or from Inventory."
+    );
+  if (q.get("instagram") === "error")
+    return "Instagram was not connected. " + (q.get("message") || "");
+  return "";
+}
+
+// Store owner's Instagram connection: connect through Instagram Login, import
+// posts as drafts (now or on a schedule), and disconnect.
+function InstagramConnection({ onChange }) {
+  const ig = useResource("/api/stores/me/instagram");
+  const [msg, setMsg] = useState(instagramLanding),
+    [busy, setBusy] = useState(false);
+  // Drop the one-time result from the address bar.
+  useEffect(() => {
+    if (/[?&]instagram=/.test(location.hash))
+      history.replaceState(null, "", location.pathname + location.search + "#/storefront");
+  }, []);
+  async function run(action) {
+    setBusy(true);
+    setMsg("");
+    try {
+      await action();
+    } catch (error) {
+      setMsg(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const connect = () =>
+    run(async () => {
+      const { url } = await api("/api/stores/me/instagram/authorize", {
+        method: "POST",
+      });
+      location.assign(url);
+    });
+  const importNow = () =>
+    run(async () => {
+      const r = await api("/api/stores/me/instagram/sync", { method: "POST" });
+      setMsg(
+        r.imported +
+          (r.imported === 1 ? " new draft" : " new drafts") +
+          " imported" +
+          (r.imported ? ". Review them in Inventory." : "."),
+      );
+      ig.reload();
+      onChange();
+    });
+  const setAutoSync = (autoSync) =>
+    run(async () => {
+      await api("/api/stores/me/instagram", { method: "PATCH", body: { autoSync } });
+      ig.reload();
+    });
+  const disconnect = () =>
+    run(async () => {
+      if (!window.confirm("Disconnect Instagram? Imported listings stay in your inventory.")) return;
+      await api("/api/stores/me/instagram", { method: "DELETE" });
+      setMsg("Instagram disconnected.");
+      ig.reload();
+      onChange();
+    });
+  const s = ig.data;
+  return (
+    <section className="instagramConnection">
+      <h2>Instagram</h2>
+      {!s ? (
+        <p role={ig.error ? "alert" : "status"}>{ig.error || "Loading…"}</p>
+      ) : (
+        <div className="panel">
+          <dl>
+            {[
+              ["Account", s.connected ? "@" + s.handle : "Not connected"],
+              ...(s.connected
+                ? [
+                    [
+                      "Access",
+                      s.error
+                        ? "Needs reconnecting"
+                        : s.tokenExpiresAt
+                          ? "Renewed automatically"
+                          : "Developer token, not renewed",
+                    ],
+                    ...(s.tokenExpiresAt && !s.error
+                      ? [["Valid until", dateLabel(s.tokenExpiresAt)]]
+                      : []),
+                    ["Last import", s.syncedAt ? dateLabel(s.syncedAt) : "Not yet"],
+                  ]
+                : []),
+            ].map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {s.error && <p role="alert">{s.error}</p>}
+          {s.connected && (
+            <label>
+              <input
+                type="checkbox"
+                checked={s.autoSync}
+                disabled={busy}
+                onChange={(e) => setAutoSync(e.target.checked)}
+              />{" "}
+              Import new posts automatically (every {s.syncEveryHours} hours)
+            </label>
+          )}
+          <p className="closetActions">
+            {s.oauthAvailable && (!s.connected || s.error) && (
+              <button disabled={busy} onClick={connect}>
+                {s.connected ? "Reconnect Instagram" : "Connect with Instagram"}
+              </button>
+            )}
+            {s.connected && (
+              <button className="outline" disabled={busy} onClick={importNow}>
+                Import now
+              </button>
+            )}
+            {s.connected && (
+              <button className="outline" disabled={busy} onClick={disconnect}>
+                Disconnect
+              </button>
+            )}
+          </p>
+          {!s.oauthAvailable && !s.connected && (
+            <small>
+              Instagram Login is not set up on this server. A developer access
+              token can be connected from Inventory instead.
+            </small>
+          )}
+          <small>
+            Photo and carousel posts from a Business or Creator account become
+            drafts in Inventory, with every carousel photo kept. A caption such
+            as “Size: M | Price: ₹1,200 | Condition: Gently used” fills in the
+            listing template.
+          </small>
+        </div>
+      )}
+      {msg && <p role="status">{msg}</p>}
+    </section>
   );
 }
